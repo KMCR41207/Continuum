@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
-import { ArrowRight, GitBranch, LockKeyhole } from "lucide-react";
+import { ArrowRight, LockKeyhole } from "lucide-react";
 import { Brand, Notice, TextLink } from "../components/ui";
 import { configured, db } from "../lib/supabase";
 import { useAuth } from "../lib/AuthContext";
@@ -153,10 +153,11 @@ export function AuthPage({
               {(["google", "github"] as const).map(provider => (
                 <button key={provider} type="button" className="button secondary full"
                   disabled={busy || !providers?.[provider]} onClick={() => void socialSignIn(provider)}>
-                  {provider === "github" ? <GitBranch size={19} aria-hidden="true" /> : <span className="google-mark" aria-hidden="true">G</span>}
+                  <img className={`provider-logo ${provider}`} src={provider === "google" ? "/brand/google-signin.png" : "/brand/github.svg"} alt="" aria-hidden="true" width={provider === "google" ? 40 : 20} height={provider === "google" ? 40 : 20} />
                   Continue with {provider === "google" ? "Google" : "GitHub"}
                 </button>
               ))}
+              <p>Choose an account signed in to this browser, or use another account.</p>
               {providerError ? <p role="status">{providerError} <button type="button" className="social-retry" onClick={() => setProviderRetry(n => n + 1)}>Retry</button></p> :
                 !providers ? <p role="status">Loading sign-in options…</p> :
                 (!providers.google || !providers.github) ? <p role="status">{!providers.google && !providers.github ? "Google and GitHub sign-in are" : !providers.google ? "Google sign-in is" : "GitHub sign-in is"} being set up. Email sign-in is available below.</p> : null}
