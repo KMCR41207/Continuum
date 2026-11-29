@@ -15,6 +15,7 @@ const Docs         = lazy(() => import("./pages/PublicPages").then((m) => ({ def
 const PolicyPage   = lazy(() => import("./pages/PublicPages").then((m) => ({ default: m.Policy })));
 
 const AuthPage     = lazy(() => import("./pages/Auth").then((m) => ({ default: m.AuthPage })));
+const OAuthCallback = lazy(() => import("./pages/Auth").then((m) => ({ default: m.OAuthCallback })));
 const LocalAccess  = lazy(() => import("./pages/LocalAccess").then((m) => ({ default: m.LocalAccess })));
 const InvitePage   = lazy(() => import("./pages/app/ProductPages").then((m) => ({ default: m.InvitePage })));
 
@@ -66,6 +67,7 @@ export function App() {
         />
         <Route path="reset-password" element={<AuthPage mode="reset" />} />
         <Route path="auth/password" element={<AuthPage mode="password" />} />
+        <Route path="auth/callback" element={<OAuthCallback />} />
         <Route path="invite" element={<InvitePage />} />
         <Route path="app" element={<AppLayout />}>
           <Route index element={<Overview />} />

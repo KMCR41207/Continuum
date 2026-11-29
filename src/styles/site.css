@@ -1529,6 +1529,14 @@ td small {
 .auth-form form {
   gap: 19px;
 }
+.social-signin { display: grid; gap: 10px; margin-bottom: 23px; }
+.social-signin .button { justify-content: center; gap: 12px; min-height: 46px; }
+.social-signin > p { color: var(--color-muted); font-size: 12px; line-height: 1.6; margin: 0; }
+.social-retry { border: 0; background: none; color: var(--color-accent); text-decoration: underline; cursor: pointer; font: inherit; }
+.google-mark { font: 700 20px Arial, sans-serif; color: #4285f4; }
+.auth-divider { display: flex; align-items: center; gap: 12px; color: var(--color-muted); font-size: 11px; margin-top: 7px; }
+.auth-divider::before, .auth-divider::after { content: ""; height: 1px; background: var(--color-border); flex: 1; }
+.auth-callback { max-width: 520px; margin: 12vh auto; padding: 30px; display: grid; gap: 24px; }
 .auth-form .form-link {
   font-size: 12px;
   color: var(--color-accent);

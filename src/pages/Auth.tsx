@@ -1,10 +1,12 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
-import { ArrowRight, LockKeyhole } from "lucide-react";
+import { ArrowRight, GitBranch, LockKeyhole } from "lucide-react";
 import { Brand, Notice, TextLink } from "../components/ui";
 import { configured, db } from "../lib/supabase";
 import { useAuth } from "../lib/AuthContext";
 import { errorMessage } from "../lib/api";
+import { loadSocialProviders, socialOAuthRequest, type SocialProvider, type SocialProviders } from "../lib/socialAuth";
+import { selfHosted } from "../lib/localBackend";
 export function AuthPage({
   mode,
 }: {
@@ -13,8 +15,21 @@ export function AuthPage({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [providers, setProviders] = useState<SocialProviders | null>(null);
+  const [providerError, setProviderError] = useState("");
+  const [providerRetry, setProviderRetry] = useState(0);
   const { session } = useAuth();
   const navigate = useNavigate();
+  useEffect(() => {
+    if (!configured || selfHosted || !["signin", "signup"].includes(mode)) return;
+    const controller = new AbortController();
+    setProviders(null);
+    setProviderError("");
+    loadSocialProviders(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_ANON_KEY, controller.signal)
+      .then(data => { if (!controller.signal.aborted) setProviders(data); })
+      .catch(() => { if (!controller.signal.aborted) setProviderError("Sign-in options could not be loaded."); });
+    return () => controller.abort();
+  }, [mode, providerRetry]);
   if (session && ["signin", "signup"].includes(mode))
     return <Navigate to="/app" replace />;
   const title = {
@@ -69,14 +84,12 @@ export function AuthPage({
       setBusy(false);
     }
   }
-  async function google() {
+  async function socialSignIn(provider: SocialProvider) {
     setBusy(true);
     setError("");
     try {
-      const { error } = await db().auth.signInWithOAuth({
-        provider: "google",
-        options: { redirectTo: window.location.origin + "/app" },
-      });
+      setNotice("");
+      const { error } = await db().auth.signInWithOAuth(socialOAuthRequest(provider, window.location.origin));
       if (error) throw error;
     } catch (e) {
       setError(errorMessage(e));
@@ -135,6 +148,21 @@ export function AuthPage({
           {error && <Notice error>{error}</Notice>}
           {mode==='password'&&!session&&<Notice error>This recovery session is missing or expired. <Link to="/reset-password">Request a new reset link</Link>.</Notice>}
           {notice && <Notice>{notice}</Notice>}
+          {configured && !selfHosted && ["signin", "signup"].includes(mode) && (
+            <section className="social-signin" aria-label="Continue with an account">
+              {(["google", "github"] as const).map(provider => (
+                <button key={provider} type="button" className="button secondary full"
+                  disabled={busy || !providers?.[provider]} onClick={() => void socialSignIn(provider)}>
+                  {provider === "github" ? <GitBranch size={19} aria-hidden="true" /> : <span className="google-mark" aria-hidden="true">G</span>}
+                  Continue with {provider === "google" ? "Google" : "GitHub"}
+                </button>
+              ))}
+              {providerError ? <p role="status">{providerError} <button type="button" className="social-retry" onClick={() => setProviderRetry(n => n + 1)}>Retry</button></p> :
+                !providers ? <p role="status">Loading sign-in options…</p> :
+                (!providers.google || !providers.github) ? <p role="status">{!providers.google && !providers.github ? "Google and GitHub sign-in are" : !providers.google ? "Google sign-in is" : "GitHub sign-in is"} being set up. Email sign-in is available below.</p> : null}
+              <div className="auth-divider"><span>or continue with email</span></div>
+            </section>
+          )}
           <form onSubmit={submit}>
             {mode === "signup" && (
               <label>
@@ -197,17 +225,6 @@ export function AuthPage({
               <ArrowRight size={16} />
             </button>
           </form>
-          {configured &&
-            import.meta.env.VITE_GOOGLE_AUTH_ENABLED === "true" &&
-            ["signin", "signup"].includes(mode) && (
-              <button
-                className="button secondary full"
-                onClick={google}
-                disabled={busy}
-              >
-                Continue with Google
-              </button>
-            )}
           <p className="auth-switch">
             {mode === "signin" ? (
               <>
@@ -230,4 +247,18 @@ export function AuthPage({
       </div>
     </div>
   );
+}
+
+export function OAuthCallback() {
+  // The shared Supabase client detects the PKCE callback and exchanges its code
+  // before AuthProvider's getSession resolves. Do not exchange it twice here.
+  const { session, loading } = useAuth();
+  if (loading) return <main className="auth-callback"><p role="status">Finishing sign-in…</p></main>;
+  if (session) return <Navigate to="/app" replace />;
+  return <main className="auth-callback">
+    <Brand />
+    <h1>Sign-in wasn’t completed</h1>
+    <p>The sign-in was cancelled, expired, or could not be verified. Please try again in this browser.</p>
+    <Link className="button" to="/signin" replace>Back to sign in</Link>
+  </main>;
 }
