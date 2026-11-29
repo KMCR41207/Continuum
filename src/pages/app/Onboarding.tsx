@@ -93,8 +93,8 @@ export function OnboardingPage() {
       </div>
       {error && <Notice error>{error}</Notice>}
       {notice && <Notice>{notice}</Notice>}
-      <section className="app-section">
-        <p>
+      <section className="app-section onboarding-step">
+        <p className="onboarding-workspace">
           Workspace: <strong>{workspace.name}</strong>
         </p>
         {step === 1 && (
@@ -129,48 +129,58 @@ export function OnboardingPage() {
           </form>
         )}
         {step === 3 && (
-          <Link className="button" to="/app/conversations">
-            Import an authorized conversation
-          </Link>
+          <div className="onboarding-step-action">
+            <Link className="button" to="/app/conversations">
+              Import an authorized conversation
+            </Link>
+          </div>
         )}
         {[4, 5].includes(step) && (
-          <Link className="button" to="/app/connections">
-            Configure scoped connections
-          </Link>
+          <div className="onboarding-step-action">
+            <Link className="button" to="/app/connections">
+              Configure scoped connections
+            </Link>
+          </div>
         )}
         {step === 6 && (
-          <Link className="button" to="/app/memories?status=pending">
-            Open review queue
-          </Link>
+          <div className="onboarding-step-action">
+            <Link className="button" to="/app/memories?status=pending">
+              Open review queue
+            </Link>
+          </div>
         )}
-        <div className="modal-actions">
-          <button
-            className="button secondary"
-            disabled={busy || step === 0}
-            onClick={() => void save(step - 1)}
-          >
-            Back
-          </button>
-          {step < 7 ? (
+        <div className="onboarding-navigation">
+          <div className="onboarding-navigation-buttons">
             <button
-              className="button"
-              disabled={busy}
-              onClick={() => void save(step + 1)}
+              className="button secondary"
+              disabled={busy || step === 0}
+              onClick={() => void save(step - 1)}
             >
-              {[1, 3, 4, 5].includes(step)
-                ? "Continue / skip optional step"
-                : "Continue"}
+              Back
             </button>
-          ) : (
-            <button
-              className="button"
-              disabled={busy}
-              onClick={() => void save(7, true)}
-            >
-              Complete onboarding
-            </button>
-          )}
-          <Link to="/app">Resume later from Overview</Link>
+            {step < 7 ? (
+              <button
+                className="button"
+                disabled={busy}
+                onClick={() => void save(step + 1)}
+              >
+                {[1, 3, 4, 5].includes(step)
+                  ? "Continue / skip optional step"
+                  : "Continue"}
+              </button>
+            ) : (
+              <button
+                className="button"
+                disabled={busy}
+                onClick={() => void save(7, true)}
+              >
+                Complete onboarding
+              </button>
+            )}
+          </div>
+          <Link className="quiet-link onboarding-resume" to="/app">
+            Resume later from Overview
+          </Link>
         </div>
         {notice && step === 7 && (
           <Link className="button" to="/app">
