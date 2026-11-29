@@ -24,5 +24,6 @@ describe("social authentication", () => {
     expect(request.provider).toBe(provider);
     expect(request.options.redirectTo).toBe("http://127.0.0.1:5173/auth/callback");
     expect(request.options.scopes).toBe(provider === "github" ? "user:email" : "openid email profile");
+    expect(request.options.queryParams).toEqual({ prompt: "select_account" });
   });
 });

@@ -49,4 +49,10 @@ Live browser checks reached Google's genuine account sign-in page and GitHub's g
 
 Actual account login, provider consent, successful callback exchange, first-account creation and Google testing-audience access still require the owner's live sign-in. Reaching provider login pages does not establish that the saved client secrets or final token exchange work. Application tests likewise do not establish successful external authorization. The private browser test session is left on the website's sign-in page for that check.
 
+## Account selection and official logos
+
+The sign-in and sign-up buttons use official, locally served Google and GitHub artwork. Both OAuth requests include `prompt=select_account`, supported by [Google](https://developers.google.com/identity/protocols/oauth2/web-server) and [GitHub](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps). The provider presents accounts signed in to that browser profile; an incognito session cannot reuse the regular profile's provider sessions. Continuum does not read or publish a list of workspace members on the public login page.
+
+Live checks on 29 November confirmed the updated logos render and Google shows the account chooser with the regular browser's existing accounts. The current `127.0.0.1` workspace session was preserved; `localhost` was used for an independent login attempt in the same browser profile. The GitHub authorization attempt exposed a configuration mistake: its saved Client ID was the Google Client ID, causing GitHub's 404 response. The GitHub provider panel is open for the owner to replace its ID with the dedicated GitHub application's ID and ensure the secret also comes from that GitHub application. GitHub account choice and final login remain unverified until that credential correction. Seven social-auth unit tests and the production build passed after adding the account-picker parameter.
+
 Official setup references: [Supabase Google sign-in](https://supabase.com/docs/guides/auth/social-sign-in/auth-google), [Supabase GitHub sign-in](https://supabase.com/docs/guides/auth/social-sign-in/auth-github).

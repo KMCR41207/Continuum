@@ -17,6 +17,7 @@ export function socialOAuthRequest(provider: SocialProvider, origin: string) {
     options: {
       redirectTo: new URL("/auth/callback", origin).href,
       scopes: provider === "github" ? "user:email" : "openid email profile",
+      queryParams: { prompt: "select_account" },
     },
   };
 }
