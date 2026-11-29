@@ -423,6 +423,8 @@ export function Docs() {
           <a href="#setup">01 — Configure the service</a>
           <a href="#account">02 — Create your workspace</a>
           <a href="#import">03 — Import a conversation</a>
+          <a href="#capture">Browser capture</a>
+          <a href="#ide">Connect your IDE</a>
           <a href="#review">04 — Review your memory</a>
           <a href="#limits">05 — Current boundaries</a>
         </aside>
@@ -459,7 +461,7 @@ export function Docs() {
             <p>
               Open Conversations → Import. Paste normalized JSON using this
               format. Only import conversations you have permission to store.
-              Provider export archives need conversion into this format first.
+              You can also upload ChatGPT, Claude, or Grok export JSON files directly.
             </p>
             <pre className="standalone-code">
               <code>{importExample}</code>
@@ -470,6 +472,25 @@ export function Docs() {
               deliberately conservative and does not provide LLM-level
               understanding.
             </p>
+          </section>
+          <section id="capture">
+            <h2>Capture a browser chat</h2>
+            <ol>
+              <li>In Connections, create a credential with conversation capture enabled and access to your destination project. Copy the token when it appears.</li>
+              <li>From the repository folder, run <code>node apps/browser-extension/build.mjs</code>. In Chrome, open <code>chrome://extensions</code>, enable Developer mode, choose Load unpacked, and select <code>apps/browser-extension/build/chrome</code>.</li>
+              <li>Open the extension Settings. Use the backend and publishable key for this workspace, enter the capture token, save, and test the connection.</li>
+              <li>Authorize capture, enable ChatGPT or Claude, turn auto-capture on, leave capture unpaused, and select your permitted destination project.</li>
+              <li>Open a saved provider chat and wait for the reply to finish. Check the saved confirmation and open Conversations to verify the messages. Load older messages in the provider page if you need them captured.</li>
+            </ol>
+            <p>The website address on port 5173 serves the interface. The configured local capture API normally uses port 3101. Direct Supabase capture uses the workspace Supabase URL. After rebuilding, reload the extension and refresh the provider tab if needed.</p>
+          </section>
+          <section id="ide">
+            <h2>Read the latest saved chat in your IDE</h2>
+            <p>Open Chat Links and choose Copy IDE prompt for a saved conversation. Your IDE connection needs retrieval permission, access to the chat’s project, and permission to read that conversation’s history.</p>
+            <p>For first-time Codex setup, run these commands from the repository folder. Replace <code>CHAT_ID</code> with the ID from the copied prompt.</p>
+            <pre className="standalone-code"><code>{"node server/cli.ts login --conversation CHAT_ID\nnode server/cli.ts mcp on --agents codex"}</code></pre>
+            <p>The login command opens a connection form for the selected chat. Review and authorize its permissions, copy the credential into the hidden local login prompt, and press Enter. Register the server, restart Codex, and paste the IDE prompt. Use <code>--agents claude</code> or <code>--agents cursor</code> for those installed clients.</p>
+            <p>Each MCP read fetches the latest saved messages. Ask for a fresh read after further captures. A localhost workspace link opens on the computer running the website.</p>
           </section>
           <section id="review">
             <h2>Review what matters</h2>
@@ -489,8 +510,9 @@ export function Docs() {
               verification requires a configured Supabase project.
             </p>
             <p>
-              Browser capture, automatic provider feeds and provider OAuth
-              remain unavailable. Semantic indexing requires an embedding
+              Browser capture supports rendered ChatGPT and Claude chats through
+              the authorized extension. Provider OAuth requires a separate integration.
+              Semantic indexing requires an embedding
               provider and opt-in; durable jobs require a running worker. Team
               invitation links, billing and account deletion now have backend
               implementations; live delivery, transactions and deployment
