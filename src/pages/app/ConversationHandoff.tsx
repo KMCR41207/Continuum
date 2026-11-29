@@ -4,6 +4,7 @@ import { useWorkspace } from "../../components/AppLayout";
 import { db } from "../../lib/supabase";
 import { Notice, Modal } from "../../components/ui";
 import type { Conversation } from "../../lib/types";
+import { errorMessage } from "../../lib/api";
 
 // ---------------------------------------------------------------------------
 // Shared types
@@ -123,22 +124,34 @@ export function ConversationHandoff({
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [preview, setPreview] = useState<Record<string, unknown> | null>(null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError("");
     try {
-      const { error: rpcError } = await db().rpc("confirm_handoff", {
-        p_conversation_id: conversation.id,
-        p_connection_id: connection.id,
-        p_note: note || null,
-      });
+      if (!conversation.project_id) throw new Error("Add this conversation to a project before creating a handoff.");
+      const args = {
+        p_project: conversation.project_id,
+        p_conversation: conversation.id,
+        p_destination: connection.id,
+        p_note: note.trim(),
+      };
+      if (!preview) {
+        const result = await db().rpc("prepare_handoff", args);
+        if (result.error) throw result.error;
+        if (!result.data || typeof result.data !== "object" || Array.isArray(result.data)) throw new Error("The context preview could not be loaded.");
+        setPreview(result.data);
+        return;
+      }
+      const { error: rpcError } = await db().rpc("confirm_handoff", { ...args, p_reviewed: preview });
       if (rpcError) throw rpcError;
       onShared(`Conversation sent to ${connection.name}.`);
       onClose();
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Something went wrong. Please try again.");
+      setError(errorMessage(e));
+      setPreview(null);
     } finally {
       setBusy(false);
     }
@@ -152,20 +165,27 @@ export function ConversationHandoff({
           <strong>{connection.name}</strong> ({connection.provider}).
         </p>
         {error && <Notice error>{error}</Notice>}
+        {!conversation.project_id && <Notice>Add this conversation to a project before creating a handoff.</Notice>}
         <label>
-          Note (optional)
+          Handoff note
           <textarea
             rows={3}
             value={note}
-            onChange={(e) => setNote(e.target.value)}
+            onChange={(e) => { setNote(e.target.value); setPreview(null); }}
             placeholder="Any context to pass along…"
-            maxLength={1000}
+            maxLength={4000}
+            required
             disabled={busy}
           />
         </label>
+        {preview && <section className="source-evidence">
+          <h3>Review the exact context package</h3>
+          <pre>{JSON.stringify(preview, null, 2)}</pre>
+          <p>The destination must still have permission when it retrieves this handoff.</p>
+        </section>}
         <div className="modal-actions">
-          <button className="button" disabled={busy}>
-            {busy ? "Sending…" : "Send"}
+          <button className="button" disabled={busy || !conversation.project_id || !note.trim()}>
+            {busy ? "Working…" : preview ? "Confirm and share with this agent" : "Preview context to share"}
           </button>
           <button
             type="button"
@@ -183,7 +203,7 @@ export function ConversationHandoff({
 
 type Handoff = {
   id: string;
-  destination_provider: string;
+  target_provider: string;
   note: string | null;
   created_at: string;
 };
@@ -196,18 +216,28 @@ export function ConversationHandoffsPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    let cancelled = false;
     async function load() {
       setLoading(true);
-      const r = await db()
-        .from("handoffs")
-        .select("id,destination_provider,note,created_at")
-        .eq("conversation_id", id)
-        .order("created_at", { ascending: false });
-      if (r.error) setError(r.error.message);
-      else setHandoffs(r.data ?? []);
-      setLoading(false);
+      setError("");
+      setHandoffs([]);
+      try {
+        const r = await db()
+          .from("project_handoffs")
+          .select("id,target_provider,note,created_at")
+          .eq("workspace_id", workspace.id)
+          .eq("conversation_id", id)
+          .order("created_at", { ascending: false });
+        if (r.error) throw r.error;
+        if (!cancelled) setHandoffs(r.data ?? []);
+      } catch (error) {
+        if (!cancelled) setError(errorMessage(error));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
     }
     void load();
+    return () => { cancelled = true; };
   }, [id, workspace.id]);
 
   return (
@@ -226,13 +256,13 @@ export function ConversationHandoffsPage() {
       {error && <Notice error>{error}</Notice>}
       {loading && <p role="status">Loading hand-offs…</p>}
 
-      {!loading && handoffs.length === 0 && (
+      {!loading && !error && handoffs.length === 0 && (
         <p>No hand-offs recorded for this conversation.</p>
       )}
 
       {handoffs.map((h) => (
         <section className="app-section" key={h.id}>
-          <h2>{h.destination_provider}</h2>
+          <h2>{h.target_provider}</h2>
           <p style={{ fontSize: "0.85rem", color: "var(--color-muted,#888)" }}>
             {new Date(h.created_at).toLocaleString()}
           </p>
