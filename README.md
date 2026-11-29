@@ -24,8 +24,8 @@ Open the address printed by Vite (normally http://localhost:5173). The public si
 
 1. Create a Supabase project and apply migrations **001–006** in filename order. Existing installations through 003 need 004–006. Migration 005 requires pgvector in the `extensions` schema. Back up first; see the operations guide for migration/recovery instructions.
 2. Copy `.env.example` to `.env`. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` to the project's URL and publishable/anon key. Never use the service-role key in `VITE_*` variables.
-3. Set your local or production URL in Supabase Auth. Allow `/app` and `/auth/password` redirects for your site. Keep email confirmation enabled; configure production email delivery before launch.
-4. Optionally configure the Google provider and set `VITE_GOOGLE_AUTH_ENABLED=true`.
+3. Set your local or production URL in Supabase Auth. Allow `/app`, `/auth/password` and `/auth/callback` redirects for your site. Keep email confirmation enabled; configure production email delivery before launch.
+4. Configure Google and GitHub OAuth apps and enable their providers in Supabase. The website discovers provider availability automatically. Follow [social sign-in setup](docs/SOCIAL-SIGN-IN.md); client secrets belong only in Supabase settings.
 5. Restart Vite, register, confirm your email, sign in, and create a workspace.
 6. Complete or skip/resume onboarding, create a project, import authorized normalized JSON, and review memories. Connections never enable capture or broad access automatically.
 7. For application services, create a private `.env.server` using the server-only names in `.env.example`; run `pnpm api` and `pnpm worker`. Set public `VITE_API_URL` to the API origin. Configure Stripe and embeddings only when their credentials and approved terms are available.
