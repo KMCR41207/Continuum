@@ -422,6 +422,7 @@ export function Docs() {
         <aside>
           <a href="#setup">01 — Configure the service</a>
           <a href="#account">02 — Create your workspace</a>
+          <a href="#social-signin">Google and GitHub sign-in</a>
           <a href="#import">03 — Import a conversation</a>
           <a href="#capture">Browser capture</a>
           <a href="#ide">Connect your IDE</a>
@@ -455,6 +456,12 @@ export function Docs() {
               preferences. You can skip integrations and return to them later.
             </p>
             <ActionLink to="/integrations">Review connection options</ActionLink>
+          </section>
+          <section id="social-signin">
+            <h2>Sign in with Google or GitHub</h2>
+            <p>Choose Continue with Google or Continue with GitHub on Sign in or Create account. Your first authorized provider login creates your account; later visits sign you in. The buttons become available when the website operator enables each provider.</p>
+            <p>For setup, register OAuth apps with Google and GitHub. Use your Supabase project URL followed by <code>/auth/v1/callback</code> as the provider callback. Add this website’s <code>/auth/callback</code> URL to Supabase’s allowed redirect URLs, then enter the provider client IDs and secrets in Supabase Authentication → Providers. Keep client secrets out of browser environment variables.</p>
+            <p>Official guides: <a href="https://supabase.com/docs/guides/auth/social-sign-in/auth-google" target="_blank" rel="noopener noreferrer">Google setup</a> and <a href="https://supabase.com/docs/guides/auth/social-sign-in/auth-github" target="_blank" rel="noopener noreferrer">GitHub setup</a>.</p>
           </section>
           <section id="import">
             <h2>Import a conversation</h2>
