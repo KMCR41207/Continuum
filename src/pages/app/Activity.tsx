@@ -25,21 +25,28 @@ export function normalizeActivity(raw: unknown): ActivitySummary | null {
   const record = (item: unknown): Record<string, unknown> | null =>
     item && typeof item === "object" && !Array.isArray(item) ? item as Record<string, unknown> : null;
   const count = (n: unknown): number | null => {
-    if (typeof n !== "number" || !Number.isFinite(n) || n < 0) return null;
+    if (typeof n !== "number" || !Number.isSafeInteger(n) || n < 0) return null;
     return n;
+  };
+  const requests = (row: Record<string, unknown> | null): number | null => {
+    if (!row) return null;
+    if (row.count !== undefined || row.requests !== undefined) return count(row.count ?? row.requests);
+    const lookups = count(row.lookups);
+    const captures = count(row.captures);
+    return lookups === null || captures === null ? null : count(lookups + captures);
   };
   const daily: ActivitySummary["daily"] = [];
   for (const item of rawDaily ?? []) {
     const row = record(item);
     const date = row?.date ?? row?.day;
-    const amount = count(row?.count ?? row?.requests);
+    const amount = requests(row);
     if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) || amount === null) return null;
     daily.push({ date, count: amount });
   }
   const by_agent: ActivitySummary["by_agent"] = [];
   for (const [index, item] of (rawAgents ?? []).entries()) {
     const row = record(item);
-    const amount = count(row?.count ?? row?.requests);
+    const amount = requests(row);
     if (!row || amount === null) return null;
     by_agent.push({ connection_id: String(row.connection_id ?? row.id ?? index), name: String(row.name ?? row.connection_name ?? "Unknown agent"), count: amount });
   }
@@ -48,11 +55,13 @@ export function normalizeActivity(raw: unknown): ActivitySummary | null {
     const row = record(item);
     const at = row?.at ?? row?.created_at;
     if (!row || typeof at !== "string" || !Number.isFinite(Date.parse(at))) return null;
-    recent_lookups.push({ at, query: typeof row.query === "string" ? row.query : "", connection_name: String(row.connection_name ?? row.name ?? "Unknown agent") });
+    const operation = typeof row.operation === "string" ? row.operation.replaceAll("_", " ") : "";
+    const label = typeof row.query === "string" ? row.query : operation;
+    recent_lookups.push({ at, query: label + (row.success === false ? " · failed" : ""), connection_name: String(row.connection_name ?? row.name ?? "Unknown agent") });
   }
   const totals = record(value.totals);
   const total = count(value.total) ?? count(value.totals) ?? count(totals?.requests) ??
-    count(totals?.total) ?? count(totals?.total_requests) ?? daily.reduce((sum, row) => sum + row.count, 0);
+    count(totals?.total) ?? count(totals?.total_requests) ?? requests(totals) ?? daily.reduce((sum, row) => sum + row.count, 0);
   return { daily, by_agent, recent_lookups, total };
 }
 
