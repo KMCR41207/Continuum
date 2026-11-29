@@ -171,12 +171,12 @@
   // ── Streaming detection ──────────────────────────────────────────────────
   function isStreaming() {
     if (provider === "chatgpt") {
-      // ChatGPT shows a stop button while streaming
-      return Boolean(document.querySelector('[data-testid="stop-button"], button[aria-label^="Stop" i]'));
+      // Layouts can retain hidden stop controls after a response completes.
+      return [...document.querySelectorAll('[data-testid="stop-button"], button[aria-label^="Stop" i]')].some(visible);
     }
     if (provider === "claude") {
       // Claude shows data-is-streaming attribute
-      return Boolean(document.querySelector('[data-is-streaming="true"]'));
+      return [...document.querySelectorAll('[data-is-streaming="true"]')].some(visible);
     }
     return false;
   }
@@ -386,6 +386,8 @@
     subtree: true,
     childList: true,
     characterData: true,
+    attributes: true,
+    attributeFilter: ["hidden", "style", "aria-label", "data-is-streaming"],
   });
 
   // ── Listen for manual capture from popup ─────────────────────────────────

@@ -5,6 +5,34 @@ import { readFile } from 'node:fs/promises';
 
 const script = await readFile(new URL('../../apps/browser-extension/src/content/capture.js', import.meta.url), 'utf8');
 
+test('hidden streaming controls do not block completed responses', async () => {
+  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  try {
+    const page = await browser.newPage();
+    await page.route('https://chatgpt.com/**', route => route.fulfill({ contentType: 'text/html', body: '<main><div data-user-message-bubble>Question</div><div data-dil-response>Complete answer</div><button data-testid="stop-button" style="display:none" aria-label="Stop generating">Stop</button></main>' }));
+    await page.addInitScript(() => {
+      window.captures = [];
+      window.chrome.runtime = {
+        sendMessage(message, callback) {
+          if (message.type === 'status') callback({ connected: true, active: true, auto: true });
+          else { window.captures.push(message); callback({ status: 'Saved' }); }
+        },
+        onMessage: { addListener(fn) { window.captureListener = fn; } },
+      };
+    });
+    await page.goto('https://chatgpt.com/c/test');
+    await page.addScriptTag({ content: script });
+    const capture = () => page.evaluate(() => new Promise(resolve => window.captureListener({ type: 'manual_capture' }, {}, resolve)));
+    assert.equal((await capture()).status, 'Saved');
+    await page.locator('[data-testid="stop-button"]').evaluate(el => { el.style.display = 'block'; });
+    assert.match((await capture()).error, /response to finish/);
+    await page.locator('[data-dil-response]').evaluate(el => { el.textContent = 'Updated complete answer'; });
+    await page.locator('[data-testid="stop-button"]').evaluate(el => { el.style.display = 'none'; });
+    await page.waitForFunction(() => window.captures.length === 2, null, { timeout: 8000 });
+    assert.equal(await page.evaluate(() => window.captures[1].messages[1].content), 'Updated complete answer');
+  } finally { await browser.close(); }
+});
+
 test('page capture reads turn fallback and automatically captures existing and changed messages', async () => {
   const browser = await chromium.launch({ headless: true, channel: 'chrome' });
   try {
