@@ -1,6 +1,7 @@
 import { api, settings, save } from "./lib/storage.js";
 import { fetchProjects, testConnection } from "./lib/api.js";
 import { sendToChat } from "./lib/chat-tabs.js";
+import { conversationWebsite } from "./lib/website.js";
 
 const statusDot   = document.querySelector("#status-dot");
 const statusText  = document.querySelector("#status-text");
@@ -37,6 +38,10 @@ async function init() {
   if (config.history?.length > 0) {
     const last = config.history[0];
     lastStatus.textContent = last.status;
+    const at = new Date(last.at);
+    if (Number.isFinite(at.getTime())) {
+      document.querySelector('#last-time').textContent = at.toLocaleString();
+    }
   }
 
   // Auto / paused badges
@@ -137,22 +142,13 @@ document.querySelector("#identify-message").addEventListener("click", async () =
 
 optionsBtn.addEventListener("click", () => api.runtime.openOptionsPage());
 
-openLink.addEventListener("click", () => {
-  // Use the configured endpoint's origin if it's a Supabase URL,
-  // otherwise fall back to the known hosted app URL.
-  settings().then((config) => {
-    let url = "https://vqpgclsyyivozgmgoueg.supabase.co/app/conversations";
-    try {
-      const u = new URL(config.endpoint || "");
-      // For local dev server use 5173, for Supabase direct use the app domain
-      if (u.hostname === "127.0.0.1" || u.hostname === "localhost") {
-        url = "http://127.0.0.1:5173/app/conversations";
-      }
-    } catch { /* use default */ }
-    api.tabs.create({ url });
-  }).catch(() => {
-    api.tabs.create({ url: "http://127.0.0.1:5173/app/conversations" });
-  });
+openLink.addEventListener("click", async () => {
+  try {
+    const config = await settings();
+    await api.tabs.create({ url: conversationWebsite(config.appUrl) });
+  } catch (error) {
+    lastStatus.textContent = `Could not open Continuum: ${error.message} Check the website address in Settings.`;
+  }
 });
 
 init();

@@ -2,6 +2,7 @@ import { mkdir, cp, writeFile, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseEnv } from "node:util";
+import { conversationWebsite } from "./src/lib/website.js";
 
 const root = new URL("./", import.meta.url);
 
@@ -19,7 +20,8 @@ if (supabaseKey.startsWith("eyJ")) {
   const role = JSON.parse(Buffer.from(supabaseKey.split(".")[1], "base64url").toString()).role;
   if (role !== "anon") throw new Error(`Refusing to build: the extension key has role "${role}". Use the anon/publishable key.`);
 }
-const buildConfig = supabaseUrl && supabaseKey ? { supabaseUrl: new URL(supabaseUrl).origin, supabaseKey } : {};
+const appUrl = new URL(conversationWebsite(process.env.CONTINUUM_EXTENSION_APP_ORIGIN || "http://127.0.0.1:5173")).origin;
+const buildConfig = { appUrl, ...(supabaseUrl && supabaseKey ? { supabaseUrl: new URL(supabaseUrl).origin, supabaseKey } : {}) };
 // Output folder (default build/). Override when build/ cannot be overwritten,
 // e.g. CONTINUUM_EXTENSION_OUT_DIR=apps/browser-extension/build-local
 const outDir = process.env.CONTINUUM_EXTENSION_OUT_DIR
@@ -48,7 +50,7 @@ for (const browser of ["chrome", "firefox"]) {
   const manifest = {
     manifest_version: 3,
     name: "Continuum authorized capture",
-    version: "0.2.3",
+    version: "0.2.4",
     description: "Capture ChatGPT and Claude conversations to Continuum memory.",
     permissions: ["storage", "alarms", "tabs", "activeTab", "scripting"],
     host_permissions: [

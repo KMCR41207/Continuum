@@ -228,7 +228,7 @@
     <div class="logo">C</div>
     <div>
       <h1>Continuum capture</h1>
-      <p>Configure your capture token and preferences. Keys never leave your server.</p>
+      <p>Connect once, choose a project, and keep your chats in sync.</p>
     </div>
   </div>
 
@@ -246,6 +246,11 @@
         <h2>Connection</h2>
       </div>
       <div class="card-body">
+        <div class="field">
+          <label for="appUrl">Continuum website</label>
+          <input id="appUrl" name="appUrl" type="url" placeholder="http://127.0.0.1:5173">
+          <p class="field-hint">The address you use to open Continuum. The Open Continuum button uses this address.</p>
+        </div>
         <div class="field">
           <label>Continuum server URL</label>
           <input name="endpoint" type="text" placeholder="https://your-project.supabase.co">
@@ -377,7 +382,7 @@
   </div>
 
   <p class="footer-note">
-    Delete imported conversations via <a href="https://vqpgclsyyivozgmgoueg.supabase.co/app/conversations" target="_blank">Continuum → Conversations</a>.
+    Manage imported conversations in <a id="workspace-link" target="_blank" rel="noopener">Continuum → Conversations</a>.
     Clearing the queue only removes pending uploads — already-saved conversations are not affected.
   </p>
 

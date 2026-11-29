@@ -1,5 +1,6 @@
 import { api, settings, save } from "./lib/storage.js";
 import { testConnection, fetchProjects, isSupabaseEndpoint, assertPublicKey } from "./lib/api.js";
+import { conversationWebsite } from "./lib/website.js";
 
 const form = document.querySelector("#settings");
 const statusEl = document.querySelector("#status");
@@ -19,6 +20,13 @@ const config = await settings();
 form.elements["endpoint"].value = config.endpoint || "http://127.0.0.1:3101";
 form.elements["token"].value = config.token || "";
 form.elements["supabaseKey"].value = config.supabaseKey || "";
+form.elements["appUrl"].value = config.appUrl;
+const workspaceLink = document.querySelector('#workspace-link');
+function updateWorkspaceLink(value) {
+  try { workspaceLink.href = conversationWebsite(value); }
+  catch { workspaceLink.removeAttribute('href'); }
+}
+updateWorkspaceLink(config.appUrl);
 
 for (const name of TOGGLES) {
   if (form.elements[name]) form.elements[name].checked = Boolean(config[name]);
@@ -52,7 +60,10 @@ async function saveForm() {
     endpoint: (form.elements["endpoint"].value || "").trim(),
     token: (form.elements["token"].value || "").trim(),
     supabaseKey: (form.elements["supabaseKey"].value || "").trim(),
+    appUrl: (form.elements["appUrl"].value || "").trim(),
   };
+  try { data.appUrl = new URL(conversationWebsite(data.appUrl)).origin; }
+  catch (error) { setStatus(error.message, "err"); return false; }
   for (const name of TOGGLES) {
     data[name] = form.elements[name]?.checked ?? false;
   }
@@ -85,6 +96,7 @@ async function saveForm() {
   }
 
   await save(data);
+  updateWorkspaceLink(data.appUrl);
   setStatus("Saved.", "ok");
   await loadProjects(data);
   return true;
@@ -112,6 +124,7 @@ form.elements["token"]?.addEventListener("input", () => {
 
 form.elements["supabaseKey"]?.addEventListener("change", () => saveForm());
 form.elements["endpoint"]?.addEventListener("change", () => saveForm());
+form.elements["appUrl"]?.addEventListener("change", () => saveForm());
 
 // Project change
 projectSelect.addEventListener("change", async () => {
