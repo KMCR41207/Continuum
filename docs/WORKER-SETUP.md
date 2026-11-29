@@ -12,4 +12,8 @@ To process one batch and exit, run `npm.cmd run worker -- --once`. A continuous 
 
 Basic queued imports use the built-in extraction rules and need no AI API key. Optional AI extraction requires `EXTRACTION_URL`, `EXTRACTION_API_KEY`, `EXTRACTION_MODEL` and workspace opt-in. Embedding jobs need their separate embedding configuration and authorization. Do not enable those services until configured.
 
-On 29 November 2026, the actual TypeScript worker was tested against the SQL queue in a local PGlite database. A queued import succeeded, persisted its result and recorded a healthy heartbeat. Nineteen product/service tests and TypeScript checking passed. The live Supabase worker remained blocked because its server/service-role key was absent; that live run is not claimed as verified.
+On 29 November 2026, the actual TypeScript worker was tested against the SQL queue in a local PGlite database. A queued import succeeded, persisted its result and recorded a healthy heartbeat. Nineteen product/service tests and TypeScript checking passed.
+
+The user then supplied the server key in the private settings file. The live worker started successfully. The website queued `[QA test] live worker import 2026-11-29` in the Continuum project; Processing jobs showed `import · succeeded`, attempt 1/5. The conversation appeared with its two messages and generated proposals. Security and data showed `continuum-worker: healthy`. The corresponding worker log recorded one claimed job and zero failures. The synthetic record remains for inspection.
+
+The worker was left running for the current development session. It is not installed as a Windows startup service; after a restart, run the worker command again. AI extraction and embedding providers remain unconfigured. A supplementary direct service-key table read was denied by database grants; the worker uses the permitted queue RPCs, which passed. No grants were broadened.
