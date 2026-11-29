@@ -7,6 +7,7 @@ import {
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import { createMcpHttpServer } from "../../server/http";
+import { workerTick } from "../../server/worker";
 let pg: PGlite, w: string, p: string, conversation: string, memory: string;
 const owner = "11111111-1111-4111-8111-111111111111",
   member = "22222222-2222-4222-8222-222222222222",
@@ -61,6 +62,32 @@ beforeAll(async () => {
 }, 60000);
 afterAll(async () => {
   await pg?.close();
+});
+it("the actual worker completes a queued import and reports a healthy heartbeat", async () => {
+  await pg.exec("begin");
+  try {
+  await user();
+  const job = await rpc("enqueue_import", [w, p, JSON.stringify({ ...input, title: "Worker pipeline fixture", messages: [{ role: "user", content: "I prefer brief worker test explanations." }] })]);
+  await service();
+  const events: unknown[] = [];
+  const db = { async rpc(name: string, args: Record<string, unknown>) {
+    try {
+      const values = Object.values(args);
+      const parameters = Object.keys(args).map((key, i) => `${key} => $${i + 1}`).join(",");
+      const result = await pg.query<{ data: unknown }>(`select public.${name}(${parameters}) data`, values);
+      return { data: result.rows[0].data, error: null };
+    } catch (error) { return { data: null, error }; }
+  } };
+  expect(await workerTick({ db, workerId: "pipeline-fixture", report: event => events.push(event) })).toBe(1);
+  expect(events).toEqual([{ event: "tick", worker_id: "pipeline-fixture", claimed: 1, failed: 0 }]);
+  // Inspect persisted state as the test database owner; the worker itself used service-only RPCs.
+  await pg.exec("reset role");
+  const result = (await pg.query<{ status: string; result: { id: string } }>("select status,result from public.sync_jobs where id=$1", [job])).rows[0];
+  expect(result.status).toBe("succeeded");
+  expect(result.result.id).toBeTruthy();
+  expect((await pg.query<{ state: string }>("select state from public.worker_heartbeats where worker_id='pipeline-fixture'")).rows[0].state).toBe("healthy");
+  } finally { await pg.exec("rollback"); }
+  await user();
 });
 it("invitation acceptance checks verified email, prevents role escalation and supports revocation", async () => {
   await user();

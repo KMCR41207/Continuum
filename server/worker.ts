@@ -150,6 +150,11 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
+  const missing = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"].filter(name => !process.env[name]?.trim());
+  if (missing.length) {
+    console.error(`Worker cannot start. Add ${missing.join(" and ")} to the private .env.server file, then run npm.cmd run worker. Never put the server key in the extension or a VITE_ variable.`);
+    process.exit(1);
+  }
   let stopping = false;
   process.on("SIGTERM", () => {
     stopping = true;
