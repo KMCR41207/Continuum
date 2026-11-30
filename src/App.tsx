@@ -3,6 +3,8 @@ import { Routes, Route, Link } from "react-router-dom";
 import { PublicLayout } from "./components/PublicLayout";
 import { AppLayout } from "./components/AppLayout";
 import { StorageSetupPage } from "./components/PersonalStorageGate";
+import { StorageAccountGate } from "./components/PersonalStorageGate";
+import { personalStorageRequired } from "./lib/supabase";
 import { Home } from "./pages/Home";
 import { selfHosted } from "./lib/localBackend";
 
@@ -71,7 +73,7 @@ export function App() {
         <Route path="auth/password" element={<AuthPage mode="password" />} />
         <Route path="auth/callback" element={<OAuthCallback />} />
         <Route path="storage" element={<StorageSetupPage />} />
-        <Route path="invite" element={<InvitePage />} />
+        <Route path="invite" element={personalStorageRequired ? <StorageAccountGate><InvitePage /></StorageAccountGate> : <InvitePage />} />
         <Route path="app" element={<AppLayout />}>
           <Route index element={<Overview />} />
           <Route path="memories" element={<Memories />} />
