@@ -337,3 +337,39 @@ test("product pages expose actual controls without claiming unconfigured service
     .toBe("chatgpt");
   expect(errors).toEqual([]);
 });
+test("tools setup separates extension, MCP, and connector instructions", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await fixture(page);
+  await page.goto("/app/tools", { waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Tools setup",
+    {
+      timeout: 30_000,
+    },
+  );
+  await expect(page.getByRole("tabpanel")).toContainText("Build the extension");
+
+  await page.getByRole("tab", { name: /MCP for IDEs/ }).click();
+  await expect(page).toHaveURL(/\/app\/tools\?tool=mcp$/);
+  await expect(page.getByRole("tabpanel")).toContainText(
+    "Register Continuum with your IDE",
+  );
+  await expect(
+    page.getByRole("link", { name: "Open Chat links" }),
+  ).toHaveAttribute("href", "/app/links");
+
+  await page.getByRole("tab", { name: /Connectors/ }).click();
+  await expect(page.getByRole("tabpanel")).toContainText(
+    "Choose independent permissions",
+  );
+  await expect(
+    page.getByRole("link", { name: "Open Connections" }),
+  ).toHaveAttribute("href", "/app/connections");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth + 2,
+    ),
+  ).toBe(true);
+});
