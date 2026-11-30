@@ -316,6 +316,13 @@
   margin-top: 0.25rem;
 }
 
+/* Personal storage setup */
+.personal-storage-setup { max-width: 900px; padding-block: 32px 60px; }
+.personal-storage-setup > .app-section { margin-bottom: 24px; }
+.personal-storage-setup form { max-width: 600px; }
+.storage-instructions { display: grid; gap: 18px; padding-left: 22px; font-size: 14px; line-height: 1.7; }
+.storage-instructions strong { display: block; }
+
 /* Tools setup */
 .connection-setup-callout {
   display: flex;

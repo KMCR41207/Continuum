@@ -8,6 +8,7 @@ import {
   ServerCog,
 } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
+import { personalStorageRequired } from "../../lib/supabase";
 
 type ToolId = "extension" | "mcp" | "connectors";
 
@@ -216,6 +217,13 @@ export function ToolsSetupPage() {
       </div>
 
       <section className="tools-setup-layout" aria-label="Continuum tool setup">
+        {personalStorageRequired ? <div className="notice" style={{ gridColumn: "1 / -1" }}>
+          <strong>Your tools must use your personal database.</strong>
+          <p>In extension Settings, choose the direct Supabase connection and use the URL and public key from My database setup. Create its capture token in this workspace. Do not use the shared Render API for personal storage.</p>
+          <p>For MCP, set CONTINUUM_SUPABASE_URL and CONTINUUM_SUPABASE_KEY to those same personal values, plus a scoped CONTINUUM_TOKEN created here. Remove CONTINUUM_API_URL so requests go directly to your project. Run your local MCP server with those settings; the registration commands below require that environment.</p>
+          <p>Background processing needs your own worker: configure its private SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY for your project, then run npm run worker on your computer. Keep that server key out of the browser, extension and MCP client.</p>
+          <Link className="text-link" to="/storage">Open My database setup</Link>
+        </div> : null}
         <div className="tool-picker" role="tablist" aria-label="Setup type">
           {guides.map((guide) => {
             const Icon = guide.icon;
