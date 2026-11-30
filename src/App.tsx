@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { Routes, Route, Link } from "react-router-dom";
 import { PublicLayout } from "./components/PublicLayout";
 import { AppLayout } from "./components/AppLayout";
+import { StorageSetupPage } from "./components/PersonalStorageGate";
 import { Home } from "./pages/Home";
 import { selfHosted } from "./lib/localBackend";
 
@@ -69,6 +70,7 @@ export function App() {
         <Route path="reset-password" element={<AuthPage mode="reset" />} />
         <Route path="auth/password" element={<AuthPage mode="password" />} />
         <Route path="auth/callback" element={<OAuthCallback />} />
+        <Route path="storage" element={<StorageSetupPage />} />
         <Route path="invite" element={<InvitePage />} />
         <Route path="app" element={<AppLayout />}>
           <Route index element={<Overview />} />

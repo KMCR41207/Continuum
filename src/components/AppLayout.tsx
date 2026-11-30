@@ -26,7 +26,8 @@ import {
 } from "lucide-react";
 import { Brand, Notice, ActionLink } from "./ui";
 import { useAuth } from "../lib/AuthContext";
-import { configured, db } from "../lib/supabase";
+import { configured, db, personalStorageRequired, accountDb } from "../lib/supabase";
+import { StorageAccountGate } from "./PersonalStorageGate";
 import { selfHosted } from "../lib/localBackend";
 import { errorMessage } from "../lib/api";
 import type { Workspace } from "../lib/types";
@@ -36,6 +37,9 @@ const WorkspaceContext = createContext<{
 }>({ workspace: null as unknown as Workspace, reload: async () => {} });
 export const useWorkspace = () => useContext(WorkspaceContext);
 export function AppLayout() {
+  return personalStorageRequired ? <StorageAccountGate><WorkspaceLayout /></StorageAccountGate> : <WorkspaceLayout />;
+}
+function WorkspaceLayout() {
   const { session, loading, error: authError } = useAuth();
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [current, setCurrent] = useState("");
@@ -139,6 +143,7 @@ export function AppLayout() {
   ] as const;
   async function signOut() {
     const { error } = await db().auth.signOut();
+    if (personalStorageRequired) await accountDb().auth.signOut();
     if (error) setError(error.message);
     else navigate("/signin");
   }
@@ -181,6 +186,7 @@ export function AppLayout() {
             </NavLink>
           )}
           <div className="sidebar-bottom">
+            {personalStorageRequired ? <NavLink to="/storage"><BookOpen size={16} />My database setup</NavLink> : null}
             <NavLink to="/docs">
               <BookOpen size={16} />
               Documentation

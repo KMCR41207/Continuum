@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { ArrowRight, LockKeyhole } from "lucide-react";
 import { Brand, Notice, TextLink } from "../components/ui";
-import { configured, db } from "../lib/supabase";
+import { configured, accountDb as db } from "../lib/supabase";
 import { useAuth } from "../lib/AuthContext";
 import { errorMessage } from "../lib/api";
 import { loadSocialProviders, socialOAuthRequest, type SocialProvider, type SocialProviders } from "../lib/socialAuth";

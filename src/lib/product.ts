@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, useRef } from "react";
-import { db } from "./supabase";
+import { db, personalStorageRequired } from "./supabase";
 import { errorMessage } from "./api";
 import { selfHosted, localRequest } from "./localBackend";
 export function useRpc<T>(name: string, args: Record<string, unknown>) {
@@ -35,6 +35,10 @@ export function useRpc<T>(name: string, args: Record<string, unknown>) {
   return { data, error, loading, reload };
 }
 export async function productApi(path: string, body?: unknown) {
+  if (personalStorageRequired) {
+    if (path === "/api/config") return { billing: false, accountDeletion: false, semantic: false, extraction: false };
+    throw new Error("This operation needs a server connected to your personal database. Continuum's account server cannot access your private project.");
+  }
   if (selfHosted) return localRequest(path, body);
   const base = import.meta.env.VITE_API_URL;
   if (!base)
