@@ -11,7 +11,7 @@ export default defineConfig({
       use: { ...devices["iPhone 13"], defaultBrowserType: "chromium" },
     },
   ],
-  webServer: {
+  webServer: process.env.STORAGE_TEST_EXTERNAL === "true" ? undefined : {
     command:
       "npm run build && npx vite preview --host 127.0.0.1 --port 5176 --strictPort",
     url: "http://127.0.0.1:5176",
