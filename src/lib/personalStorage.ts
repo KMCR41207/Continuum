@@ -66,6 +66,7 @@ export function createStorageClient(
       persistSession: true,
       autoRefreshToken: true,
       detectSessionInUrl: false,
+      flowType: "pkce",
     },
   });
 }

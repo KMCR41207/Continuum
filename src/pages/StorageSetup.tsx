@@ -54,7 +54,7 @@ export function StorageSetup({ accountId }: { accountId: string }) {
         password: String(form.get("password")),
       };
       if (form.get("action") === "signup") {
-        const result = await client.auth.signUp(credentials);
+        const result = await client.auth.signUp({ ...credentials, options: { emailRedirectTo: window.location.origin + "/storage" } });
         if (result.error) throw result.error;
         setNotice(
           "Database account created. Confirm its email if requested, then choose Sign in and connect.",
@@ -117,6 +117,7 @@ export function StorageSetup({ accountId }: { accountId: string }) {
             </a>
             , create a free project in your own organization, and keep its
             database password private.
+            In Authentication URL settings, allow this website's /storage address for confirmation emails.
           </li>
           <li>
             <strong>Install Continuum's tables.</strong> Download the schema

@@ -13,7 +13,7 @@ export const supabase = selfHosted
         auth: {
           persistSession: true,
           autoRefreshToken: true,
-          detectSessionInUrl: true,
+          detectSessionInUrl: typeof window === "undefined" || window.location.pathname !== "/storage",
           flowType: "pkce",
         },
       })
