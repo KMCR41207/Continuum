@@ -1,0 +1,320 @@
+import type { LucideIcon } from "lucide-react";
+import {
+  ArrowRight,
+  Cable,
+  CheckCircle2,
+  KeyRound,
+  Puzzle,
+  ServerCog,
+} from "lucide-react";
+import { Link, useSearchParams } from "react-router-dom";
+
+type ToolId = "extension" | "mcp" | "connectors";
+
+type SetupStep = {
+  title: string;
+  description: string;
+  command?: string;
+  action?: { label: string; to: string };
+};
+
+type ToolGuide = {
+  id: ToolId;
+  label: string;
+  eyebrow: string;
+  description: string;
+  time: string;
+  icon: LucideIcon;
+  requirements: string[];
+  steps: SetupStep[];
+  checks: string[];
+};
+
+const guides: ToolGuide[] = [
+  {
+    id: "extension",
+    label: "Browser extension",
+    eyebrow: "AUTOMATIC CHAT CAPTURE",
+    description:
+      "Capture visible, authorized ChatGPT or Claude conversations and keep saved chats updated as new messages appear.",
+    time: "About 5 minutes",
+    icon: Puzzle,
+    requirements: [
+      "Chrome, Edge, or Firefox",
+      "A Continuum project for captured chats",
+      "A capture-only scoped credential",
+    ],
+    steps: [
+      {
+        title: "Build the extension",
+        description:
+          "From the Continuum repository folder, generate the Chrome and Firefox packages.",
+        command: "npm run extension:build",
+      },
+      {
+        title: "Load it in your browser",
+        description:
+          "In Chrome or Edge, open the extensions page, enable Developer mode, choose Load unpacked, and select apps/browser-extension/build/chrome.",
+      },
+      {
+        title: "Create capture access",
+        description:
+          "Create a connection with Conversation capture enabled. Select the destination project and leave Retrieval and Writing off unless you explicitly need them. Copy the token when it appears.",
+        action: { label: "Create scoped connection", to: "/app/connections" },
+      },
+      {
+        title: "Connect the extension",
+        description:
+          "Open the extension Settings, enter the one-time token, confirm the Continuum website address, choose the project, enable the providers you use, and save. Keep Auto capture on for automatic updates.",
+      },
+      {
+        title: "Capture and confirm",
+        description:
+          "Open a saved conversation on a supported site. The Continuum status should report capture activity. Use Capture now once, then confirm the conversation appears in Continuum; later messages update the same saved conversation.",
+        action: {
+          label: "Check captured conversations",
+          to: "/app/conversations",
+        },
+      },
+    ],
+    checks: [
+      "The extension reports Connected",
+      "The correct destination project is selected",
+      "A captured chat appears in Conversations",
+      "Adding a message updates the existing chat instead of creating a duplicate",
+    ],
+  },
+  {
+    id: "mcp",
+    label: "MCP for IDEs",
+    eyebrow: "LIVE CONTEXT IN YOUR IDE",
+    description:
+      "Let Codex, Cursor, Claude Code, or another MCP client read the latest permitted Continuum context.",
+    time: "About 4 minutes",
+    icon: ServerCog,
+    requirements: [
+      "Node.js and this Continuum repository",
+      "An MCP-compatible IDE or agent",
+      "A retrieval-enabled scoped credential",
+    ],
+    steps: [
+      {
+        title: "Choose what the IDE can read",
+        description:
+          "Create a separate connection with Retrieval enabled. Scope it to only the projects or conversations the IDE needs. Capture and Writing can remain off.",
+        action: { label: "Create MCP credential", to: "/app/connections" },
+      },
+      {
+        title: "Sign the local CLI in",
+        description:
+          "Run the login command from the Continuum repository. A browser window opens so you can approve the scope and paste the newly issued token into the private local prompt.",
+        command: "node server/cli.ts login",
+      },
+      {
+        title: "Register Continuum with your IDE",
+        description:
+          "Run the command for the client you use. Repeat it with cursor or claude when needed.",
+        command:
+          "node server/cli.ts mcp on --agents codex\nnode server/cli.ts mcp on --agents cursor\nnode server/cli.ts mcp on --agents claude",
+      },
+      {
+        title: "Restart and diagnose",
+        description:
+          "Restart the IDE so it loads the MCP server, then verify the saved token, connection, and permissions.",
+        command: "node server/cli.ts diagnose",
+      },
+      {
+        title: "Use current conversation context",
+        description:
+          "Open Chat links, copy an IDE prompt, and paste it into your agent. Each get_conversation call reads the latest permitted saved messages rather than a frozen copy.",
+        action: { label: "Open Chat links", to: "/app/links" },
+      },
+    ],
+    checks: [
+      "Diagnose reports a valid token and connected status",
+      "The IDE lists Continuum MCP tools",
+      "get_conversation can read an allowed conversation",
+      "A fresh read includes newly captured messages",
+    ],
+  },
+  {
+    id: "connectors",
+    label: "Connectors",
+    eyebrow: "SCOPED ACCESS CONTROL",
+    description:
+      "Create and manage the credentials used by extensions, MCP clients, and other approved tools.",
+    time: "About 3 minutes",
+    icon: Cable,
+    requirements: [
+      "A Continuum workspace",
+      "The client or source you intend to connect",
+      "A clear project and permission scope",
+    ],
+    steps: [
+      {
+        title: "Start a new connection",
+        description:
+          "Open Connections, choose New connection, select the intended provider or client, and give the credential a name you will recognize later.",
+        action: { label: "Open Connections", to: "/app/connections" },
+      },
+      {
+        title: "Choose independent permissions",
+        description:
+          "Enable only what this client needs: Capture stores conversations, Retrieval reads permitted context, and Writing proposes new memories or updates.",
+      },
+      {
+        title: "Limit the scope",
+        description:
+          "Select specific projects or conversations and, when available, a history window. Avoid Global access unless the client truly needs the whole workspace.",
+      },
+      {
+        title: "Create and copy the credential",
+        description:
+          "Accept the authorization statement, create the connection, and copy the token immediately. Continuum shows the full token only once; never place it in chat or source control.",
+      },
+      {
+        title: "Validate, monitor, and revoke",
+        description:
+          "Test the credential in the intended client, review its recent activity, and rotate or revoke it from Connections if a device is lost or the scope changes.",
+        action: { label: "Review connection activity", to: "/app/connections" },
+      },
+    ],
+    checks: [
+      "The connection shows the intended permissions",
+      "Only the required projects or conversations are granted",
+      "The client passes its connection test",
+      "Recent activity appears and revocation remains available",
+    ],
+  },
+];
+
+const validToolIds = new Set<ToolId>(guides.map((guide) => guide.id));
+
+export function ToolsSetupPage() {
+  const [params, setParams] = useSearchParams();
+  const requested = params.get("tool") as ToolId | null;
+  const selectedId =
+    requested && validToolIds.has(requested) ? requested : "extension";
+  const selected = guides.find((guide) => guide.id === selectedId) ?? guides[0];
+  const SelectedIcon = selected.icon;
+
+  function selectGuide(id: ToolId) {
+    setParams({ tool: id }, { replace: true });
+  }
+
+  return (
+    <>
+      <div className="page-header tools-setup-header">
+        <div>
+          <span className="eyebrow">CONNECT ONCE. CONTINUE ANYWHERE.</span>
+          <h1>Tools setup</h1>
+          <p>
+            Choose how you want to connect Continuum, then follow one focused
+            setup path from installation to verification.
+          </p>
+        </div>
+      </div>
+
+      <section className="tools-setup-layout" aria-label="Continuum tool setup">
+        <div className="tool-picker" role="tablist" aria-label="Setup type">
+          {guides.map((guide) => {
+            const Icon = guide.icon;
+            const active = guide.id === selected.id;
+            return (
+              <button
+                key={guide.id}
+                id={`tool-tab-${guide.id}`}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                aria-controls={`tool-panel-${guide.id}`}
+                className={active ? "active" : ""}
+                onClick={() => selectGuide(guide.id)}
+              >
+                <span className="tool-picker-icon" aria-hidden="true">
+                  <Icon size={21} />
+                </span>
+                <span>
+                  <strong>{guide.label}</strong>
+                  <small>{guide.description}</small>
+                </span>
+                <ArrowRight size={17} aria-hidden="true" />
+              </button>
+            );
+          })}
+        </div>
+
+        <article
+          className="tool-guide"
+          id={`tool-panel-${selected.id}`}
+          role="tabpanel"
+          aria-labelledby={`tool-tab-${selected.id}`}
+        >
+          <header className="tool-guide-header">
+            <div className="tool-guide-mark" aria-hidden="true">
+              <SelectedIcon size={25} />
+            </div>
+            <div>
+              <span className="eyebrow">{selected.eyebrow}</span>
+              <h2>{selected.label}</h2>
+              <p>{selected.description}</p>
+            </div>
+            <span className="tool-time">{selected.time}</span>
+          </header>
+
+          <aside className="tool-requirements" aria-label="Before you start">
+            <KeyRound size={18} aria-hidden="true" />
+            <div>
+              <strong>Before you start</strong>
+              <ul>
+                {selected.requirements.map((requirement) => (
+                  <li key={requirement}>{requirement}</li>
+                ))}
+              </ul>
+            </div>
+          </aside>
+
+          <ol className="tool-steps">
+            {selected.steps.map((step, index) => (
+              <li key={step.title}>
+                <span className="tool-step-number" aria-hidden="true">
+                  {String(index + 1).padStart(2, "0")}
+                </span>
+                <div>
+                  <h3>{step.title}</h3>
+                  <p>{step.description}</p>
+                  {step.command ? (
+                    <pre className="tool-command">
+                      <code>{step.command}</code>
+                    </pre>
+                  ) : null}
+                  {step.action ? (
+                    <Link
+                      className="text-link tool-step-link"
+                      to={step.action.to}
+                    >
+                      {step.action.label}
+                      <ArrowRight size={15} />
+                    </Link>
+                  ) : null}
+                </div>
+              </li>
+            ))}
+          </ol>
+
+          <section className="tool-verification">
+            <div>
+              <CheckCircle2 size={21} aria-hidden="true" />
+              <h3>Setup is complete when</h3>
+            </div>
+            <ul>
+              {selected.checks.map((check) => (
+                <li key={check}>{check}</li>
+              ))}
+            </ul>
+          </section>
+        </article>
+      </section>
+    </>
+  );
+}

@@ -25,6 +25,7 @@ const Conversations = lazy(() => import("./pages/app/Conversations").then((m) =>
 const Projects     = lazy(() => import("./pages/app/Projects").then((m) => ({ default: m.Projects })));
 const LocalFiles   = lazy(() => import("./pages/app/LocalFiles").then((m) => ({ default: m.LocalFiles })));
 const Connections  = lazy(() => import("./pages/app/Connections").then((m) => ({ default: m.Connections })));
+const ToolsSetupPage = lazy(() => import("./pages/app/ToolsSetup").then((m) => ({ default: m.ToolsSetupPage })));
 const Links = lazy(() => import("./pages/app/Links").then((m) => ({ default: m.Links })));
 const ConversationHandoffsPage = lazy(() => import("./pages/app/ConversationHandoff").then((m) => ({ default: m.ConversationHandoffsPage })));
 const DevicesPage = lazy(() => import("./pages/app/Devices").then((m) => ({ default: m.DevicesPage })));
@@ -78,6 +79,7 @@ export function App() {
           <Route path="projects" element={<Projects />} />
           {selfHosted && <Route path="files" element={<LocalFiles />} />}
           <Route path="connections" element={<Connections />} />
+          <Route path="tools" element={<ToolsSetupPage />} />
           <Route path="links" element={<Links />} />
           <Route path="agents" element={<Connections />} />
           <Route path="activity" element={<ActivityPage />} />
