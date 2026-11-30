@@ -1,0 +1,212 @@
+import { useState, type FormEvent } from "react";
+import { Brand, Notice } from "../components/ui";
+import {
+  createStorageClient,
+  readStorageConnection,
+  storageKey,
+  validateStorageConnection,
+} from "../lib/personalStorage";
+
+const migrations = import.meta.glob("../../supabase/migrations/*.sql", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+}) as Record<string, string>;
+
+export function StorageSetup({ accountId }: { accountId: string }) {
+  const [saved] = useState(() => readStorageConnection(accountId));
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  function downloadSchema() {
+    const sql = Object.entries(migrations)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([, sql]) => sql)
+      .join("\n\n");
+    const url = URL.createObjectURL(
+      new Blob([sql], { type: "text/plain;charset=utf-8" }),
+    );
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "continuum-personal-database.sql";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  async function connect(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    setNotice("");
+    const form = new FormData(e.currentTarget);
+    let client: ReturnType<typeof createStorageClient> | null = null;
+    try {
+      const connection = validateStorageConnection(
+        String(form.get("url")),
+        String(form.get("key")),
+      );
+      if (connection.url === new URL(import.meta.env.VITE_SUPABASE_URL).origin)
+        throw new Error(
+          "Use your own Supabase project, not Continuum's account database.",
+        );
+      client = createStorageClient(connection, accountId);
+      const credentials = {
+        email: String(form.get("email")),
+        password: String(form.get("password")),
+      };
+      if (form.get("action") === "signup") {
+        const result = await client.auth.signUp(credentials);
+        if (result.error) throw result.error;
+        setNotice(
+          "Database account created. Confirm its email if requested, then choose Sign in and connect.",
+        );
+        return;
+      }
+      const auth = await client.auth.signInWithPassword(credentials);
+      if (auth.error) throw auth.error;
+      const checked = await client.rpc("personal_storage_status");
+      if (checked.error || checked.data?.schema_version !== 10)
+        throw new Error(
+          "Database setup is incomplete. Apply the downloaded schema in a new project, or migration 010 to an existing Continuum project.",
+        );
+      const tables = await Promise.all(
+        [
+          "workspaces",
+          "messages",
+          "memories",
+          "agent_connections",
+          "sync_jobs",
+        ].map((table) => client!.from(table).select("id").limit(0)),
+      );
+      if (tables.some((result) => result.error))
+        throw new Error(
+          "Required tables or access policies are missing. Complete all database migrations before connecting.",
+        );
+      localStorage.setItem(storageKey(accountId), JSON.stringify(connection));
+      window.location.assign("/app");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Storage connection failed.");
+    } finally {
+      client?.auth.stopAutoRefresh();
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="content inner-page personal-storage-setup">
+      <Brand />
+      <div className="page-header">
+        <div>
+          <span className="eyebrow">YOUR DATA. YOUR DATABASE.</span>
+          <h1>Set up your storage</h1>
+          <p>
+            Chats, messages, memories, projects, and tool credentials stay in a
+            Supabase project you control.
+          </p>
+        </div>
+      </div>
+      <section className="app-section onboarding-step">
+        <ol className="storage-instructions">
+          <li>
+            <strong>Create your database.</strong> Open{" "}
+            <a
+              className="text-link"
+              href="https://supabase.com/dashboard"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Supabase Dashboard
+            </a>
+            , create a free project in your own organization, and keep its
+            database password private.
+          </li>
+          <li>
+            <strong>Install Continuum's tables.</strong> Download the schema
+            below. In your new project's SQL Editor, paste it and run it. Use a
+            new empty project; existing Continuum installations should apply
+            only missing numbered migrations.
+          </li>
+          <li>
+            <strong>Find the public connection values.</strong> In the project's
+            Connect dialog or API settings, copy the Project URL and publishable
+            (or anon) key. Do not copy the secret/service-role key.
+          </li>
+          <li>
+            <strong>Create your database login.</strong> Enter the email and
+            password you want to use for this personal project. Choose Create
+            database account once, confirm the email, then sign in and connect.
+          </li>
+          <li>
+            <strong>Connect your tools.</strong> In Tools setup, point the
+            extension and MCP directly to this project. Create scoped tokens in
+            this project's Connections page. New captures will go to your
+            database.
+          </li>
+        </ol>
+        <div>
+          <button
+            type="button"
+            className="button secondary"
+            onClick={downloadSchema}
+          >
+            Download database schema
+          </button>
+        </div>
+        <p className="small-text">
+          Connection settings are saved only in this browser for your Continuum
+          account. A second device needs the same setup. Existing centrally
+          stored chats are not moved or deleted. The personal database has its
+          own login so its access rules can protect your data.
+        </p>
+      </section>
+      <section className="app-section onboarding-step">
+        <h2>Connect your project</h2>
+        {error ? <Notice error>{error}</Notice> : null}
+        {notice ? <Notice>{notice}</Notice> : null}
+        <form onSubmit={connect}>
+          <label>
+            Supabase Project URL
+            <input
+              name="url"
+              type="url"
+              required
+              defaultValue={saved?.url}
+              placeholder="https://your-project.supabase.co"
+            />
+          </label>
+          <label>
+            Publishable or anon key
+            <input
+              name="key"
+              required
+              defaultValue={saved?.key}
+              autoComplete="off"
+            />
+          </label>
+          <label>
+            Personal database email
+            <input name="email" type="email" required autoComplete="username" />
+          </label>
+          <label>
+            Personal database password
+            <input
+              name="password"
+              type="password"
+              required
+              minLength={8}
+              autoComplete="current-password"
+            />
+          </label>
+          <label>
+            Action
+            <select name="action">
+              <option value="signin">Sign in and connect</option>
+              <option value="signup">Create database account</option>
+            </select>
+          </label>
+          <button className="button" disabled={busy}>
+            {busy ? "Checking your database…" : "Continue"}
+          </button>
+        </form>
+      </section>
+    </div>
+  );
+}
