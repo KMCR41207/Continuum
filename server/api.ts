@@ -1,10 +1,12 @@
 import { createServer } from "node:http";
+import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import Stripe from "stripe";
 import { createClient } from "@supabase/supabase-js";
 import { memberClient, serviceClient } from "./service.ts";
 import { readBody } from "./http.ts";
 import { agentErrorStatus, agentRpc } from "./gateway.ts";
+import { sharedRateLimited } from "./sharedLimiter.ts";
 export function verifyStripeEvent(
   raw: Buffer,
   signature: string,
@@ -67,7 +69,55 @@ export function createApiServer(env: NodeJS.ProcessEnv = process.env) {
     ? new Stripe(env.STRIPE_SECRET_KEY)
     : null;
   const origin = env.APP_ORIGIN;
-  const attempts = new Map<string, { count: number; until: number }>();
+  if (Boolean(env.RATE_LIMIT_REDIS_URL) !== Boolean(env.RATE_LIMIT_REDIS_TOKEN))
+    throw new Error("Configure both Redis rate limit settings");
+
+  // Rate limiting: JWT/token-based for authenticated routes, IP-based for public endpoints
+  // Auth routes: 10 req/min | Agent proxy: 120 req/min | Everything else: 60 req/min
+  type Bucket = { timestamps: number[] };
+  const buckets = new Map<string, Bucket>();
+  function isRateLimited(
+    identifier: string,
+    route: "auth" | "agent" | "default" | "network",
+  ): boolean {
+    const limits = { auth: 10, agent: 120, default: 60, network: 600 };
+    const limit = limits[route];
+    const now = Date.now();
+    const windowMs = 60_000;
+    // Prune stale buckets every ~10 000 entries to avoid unbounded growth
+    if (buckets.size > 10_000) {
+      for (const [k, v] of buckets) {
+        if (
+          !v.timestamps.length ||
+          v.timestamps[v.timestamps.length - 1] < now - windowMs
+        )
+          buckets.delete(k);
+      }
+    }
+    const key = `${identifier}:${route}`;
+    const bucket = buckets.get(key) ?? { timestamps: [] };
+    if (!buckets.has(key) && buckets.size >= 20_000) return true;
+    // Drop timestamps outside the window
+    const cutoff = now - windowMs;
+    while (bucket.timestamps.length && bucket.timestamps[0] < cutoff)
+      bucket.timestamps.shift();
+    if (bucket.timestamps.length >= limit) return true;
+    bucket.timestamps.push(now);
+    buckets.set(key, bucket);
+    return false;
+  }
+
+  // Hash credentials; never trust an unverified JWT subject as an identity.
+  function extractRateLimitIdentifier(
+    authHeader: string | undefined,
+  ): string | null {
+    if (!authHeader) return null;
+    const token = authHeader.match(/^Bearer (.+)$/)?.[1];
+    if (!token) return null;
+
+    if (token.length > 8192) return null;
+    return createHash("sha256").update(token).digest("hex");
+  }
   const configured = Boolean(
     env.SUPABASE_URL &&
     env.SUPABASE_PUBLISHABLE_KEY &&
@@ -82,8 +132,11 @@ export function createApiServer(env: NodeJS.ProcessEnv = process.env) {
     };
     const allowedOrigins = (origin || "").split(",").map((o) => o.trim());
     const requestOrigin = req.headers.origin || "";
-    const isBrowserExtension = requestOrigin.startsWith("chrome-extension://") || requestOrigin.startsWith("moz-extension://");
-    const isAllowedOrigin = allowedOrigins.includes(requestOrigin) || isBrowserExtension;
+    const isBrowserExtension =
+      requestOrigin.startsWith("chrome-extension://") ||
+      requestOrigin.startsWith("moz-extension://");
+    const isAllowedOrigin =
+      allowedOrigins.includes(requestOrigin) || isBrowserExtension;
     if (requestOrigin && !isAllowedOrigin) {
       send(403, { error: "Origin denied" });
       return;
@@ -101,13 +154,48 @@ export function createApiServer(env: NodeJS.ProcessEnv = process.env) {
       res.writeHead(204).end();
       return;
     }
-    const now = Date.now();
-    for (const [k, v] of attempts) if (v.until < now) attempts.delete(k);
-    const ip = req.socket.remoteAddress || "unknown",
-      bucket = attempts.get(ip) || { count: 0, until: now + 60000 };
-    bucket.count++;
-    attempts.set(ip, bucket);
-    if (bucket.count > 60 || attempts.size > 10000) {
+    const ip = req.socket.remoteAddress || "unknown";
+    if (req.url === "/health" && req.method === "GET") {
+      send(200, { service: "continuum-api", configured });
+      return;
+    }
+    const isAuthRoute =
+      (req.url || "").startsWith("/api/account") ||
+      (req.url || "").startsWith("/api/billing/portal") ||
+      (req.url || "").startsWith("/api/billing/checkout");
+    const isAgentRoute = Boolean((req.url || "").match(/^\/api\/v1\/agent\//));
+    const routeType: "auth" | "agent" | "default" = isAuthRoute
+      ? "auth"
+      : isAgentRoute
+        ? "agent"
+        : "default";
+
+    // For authenticated routes, use JWT/token-based rate limiting; for public routes, use IP-based
+    const isPublicRoute = req.url === "/api/config" || req.url === "/health";
+    const rateLimitIdentifier = isPublicRoute
+      ? ip
+      : extractRateLimitIdentifier(req.headers.authorization) || ip;
+
+    let limited: boolean;
+    try {
+      const networkLimited = env.RATE_LIMIT_REDIS_URL
+        ? await sharedRateLimited(env, ip, "network", 600)
+        : isRateLimited(ip, "network");
+      limited =
+        networkLimited ||
+        (env.RATE_LIMIT_REDIS_URL
+          ? await sharedRateLimited(
+              env,
+              rateLimitIdentifier,
+              routeType,
+              { auth: 10, agent: 120, default: 60 }[routeType],
+            )
+          : isRateLimited(rateLimitIdentifier, routeType));
+    } catch {
+      send(503, { error: "Rate limit store unavailable; retry shortly" });
+      return;
+    }
+    if (limited) {
       send(429, { error: "Too many requests; retry in 60 seconds" });
       return;
     }
@@ -146,36 +234,63 @@ export function createApiServer(env: NodeJS.ProcessEnv = process.env) {
       const operation = agentOperation;
       const rpc = agentRpc(operation)!;
       const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
-      if (!token) { send(401, { error: "Token required" }); return; }
+      if (!token) {
+        send(401, { error: "Token required" });
+        return;
+      }
       let raw: Buffer;
-      try { raw = await readBody(req, 2000000); } catch { send(413, { error: "Request too large" }); return; }
-      const body = (() => { try { return JSON.parse(raw.toString("utf8")); } catch { return {}; } })();
+      try {
+        raw = await readBody(req, 2000000);
+      } catch {
+        send(413, { error: "Request too large" });
+        return;
+      }
+      const body = (() => {
+        try {
+          return JSON.parse(raw.toString("utf8"));
+        } catch {
+          return {};
+        }
+      })();
       if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY) {
         send(503, { error: "Server not configured with Supabase credentials" });
         return;
       }
       try {
         const rpcUrl = new URL(`/rest/v1/rpc/${rpc}`, env.SUPABASE_URL);
-        const args = body && typeof body === "object" && !Array.isArray(body) ? body : {};
+        const args =
+          body && typeof body === "object" && !Array.isArray(body) ? body : {};
         const rpcRes = await fetch(rpcUrl.toString(), {
           method: "POST",
-          headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY, "Content-Type": "application/json" },
+          headers: {
+            apikey: env.SUPABASE_PUBLISHABLE_KEY,
+            "Content-Type": "application/json",
+          },
           body: JSON.stringify(
             rpc === "get_agent_handoffs"
-              ? { p_token: token, p_project: (args as Record<string, unknown>).project_id || null }
+              ? {
+                  p_token: token,
+                  p_project:
+                    (args as Record<string, unknown>).project_id || null,
+                }
               : { p_token: token, p_operation: operation, p_args: args },
           ),
           signal: AbortSignal.timeout(30000),
         });
-        const result = await rpcRes.json() as Record<string, unknown>;
-        if (!rpcRes.ok) { send(rpcRes.status, result); return; }
+        const result = (await rpcRes.json()) as Record<string, unknown>;
+        if (!rpcRes.ok) {
+          send(rpcRes.status, result);
+          return;
+        }
         if (result && typeof result === "object" && "error" in result) {
           send(agentErrorStatus(result.code), result);
           return;
         }
         send(200, result);
       } catch (err) {
-        send(502, { error: err instanceof Error ? err.message : "Upstream error" });
+        send(502, {
+          error: err instanceof Error ? err.message : "Upstream error",
+        });
       }
       return;
     }
@@ -365,8 +480,10 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  const port = Number(process.env.API_PORT || 3101);
-  createApiServer().listen(port, process.env.API_BIND || "127.0.0.1", () =>
-    console.error(`Continuum API listening on ${port}`),
+  const port = Number(process.env.PORT || process.env.API_PORT || 3101);
+  createApiServer().listen(
+    port,
+    process.env.API_BIND || (process.env.PORT ? "0.0.0.0" : "127.0.0.1"),
+    () => console.error(`Continuum API listening on ${port}`),
   );
 }
