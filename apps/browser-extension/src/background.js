@@ -201,14 +201,12 @@ api.alarms.onAlarm.addListener(() => {
   serial = serial.catch(() => {}).then(flush);
 });
 
-// Storage access level. TRUSTED_CONTEXTS would block the restarted MV3 service
-// worker from reading storage, so keep Chrome's default. Chrome accepts only
-// TRUSTED_CONTEXTS or TRUSTED_AND_UNTRUSTED_CONTEXTS (not "DEFAULT"); an invalid
-// value throws synchronously and used to stop the service worker registering.
-// Firefox has no setAccessLevel. This must never be allowed to throw.
+// Keep capture credentials and queued transcripts out of content-script contexts.
+// Service workers, popup and options pages are trusted extension contexts and
+// retain access. Content scripts use the narrow runtime-message interface above.
 async function resetStorageAccess() {
   try {
-    await api.storage.local.setAccessLevel?.({ accessLevel: "TRUSTED_AND_UNTRUSTED_CONTEXTS" });
+    await api.storage.local.setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" });
   } catch {
     /* unsupported or rejected: the default access level already applies */
   }
@@ -216,5 +214,5 @@ async function resetStorageAccess() {
 api.runtime.onInstalled.addListener(resetStorageAccess);
 api.runtime.onInstalled.addListener(() => restoreChatTabs().catch(error =>
   console.warn("[Continuum] Could not reconnect open chat tabs:", error.message)));
-// Also on every service worker startup, to repair installs that set TRUSTED_CONTEXTS.
+// Also repair older installs that exposed storage to content scripts.
 void resetStorageAccess();
