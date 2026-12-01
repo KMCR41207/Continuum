@@ -51,8 +51,8 @@ globalThis.fetch = async (url, options) => {
 // Import once — registers the listener on globalThis.chrome above
 await import("../../apps/browser-extension/src/background.js");
 
-test("service worker startup sets a valid storage access level and never throws", () => {
-  assert.deepEqual(accessLevels, ["TRUSTED_AND_UNTRUSTED_CONTEXTS"]);
+test("service worker startup restricts token and transcript storage to trusted contexts", () => {
+  assert.deepEqual(accessLevels, ["TRUSTED_CONTEXTS"]);
 });
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -114,6 +114,9 @@ test("status: returns connected=true with valid ctm_ token and endpoint", async 
   state = baseState();
   const status = await send({ type: "status", provider: "chatgpt" });
   assert.equal(status.connected, true);
+  assert.equal(status.token, undefined);
+  assert.equal(status.queue, undefined);
+  assert.equal(status.history, undefined);
 });
 
 test("status: active=false when consent is false", async () => {
