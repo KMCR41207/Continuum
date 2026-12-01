@@ -6,14 +6,12 @@ The new FastAPI/SQLite/Chroma mode runs locally without Supabase. After installi
 
 See the [self-hosted quick start, API, MCP, deployment and privacy guide](services/memory-api/README.md), [integration/migration decisions](docs/SELF-HOSTED-INTEGRATION.md), and [browser-extension instructions](apps/browser-extension/README.md). The Supabase setup below remains a separate supported deployment mode. There are no dual writes between these modes.
 
-Project folder: `C:\Users\ksair\continuum mani`.
-
-Continuum is a user-controlled memory layer for AI assistants and coding agents. This repository includes the React application, Supabase schema/RPCs, local and HTTP MCP transports, CLI, durable worker, optional semantic retrieval, team management and billing/account API. See the [product audit](PRODUCT-IMPLEMENTATION-AUDIT.md), [current implementation status](PRODUCT-IMPLEMENTATION-STATUS.md) and [operations guide](docs/OPERATIONS.md). Live Supabase/provider accounts, payments and embedding models have not been connected.
+Continuum is a user-controlled memory layer for AI assistants and coding agents. This repository includes the React application, Supabase schema/RPCs, local and HTTP MCP transports, CLI, durable worker, optional semantic retrieval, team management and billing/account API. See the [operations guide](docs/OPERATIONS.md) and [personal storage setup](docs/PERSONAL-STORAGE.md) for configuration and verification limits.
 
 ## Run locally
 
 ```powershell
-cd 'C:\Users\ksair\continuum mani'
+cd 'path\to\your\continuum-checkout'
 pnpm install
 pnpm dev
 ```
