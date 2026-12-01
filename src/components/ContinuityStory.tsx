@@ -19,8 +19,8 @@ const chapters = [
     icon: FileText,
     label: "01 / ORIGINAL STATEMENT",
     example:
-      "ΓÇ£LetΓÇÖs use PostgreSQL. We need relational data and transactional consistency.ΓÇ¥",
-    detail: "Project Atlas ┬╖ Authorized conversation import",
+      "“Let’s use PostgreSQL. We need relational data and transactional consistency.”",
+    detail: "Project Atlas · Authorized conversation import",
   },
   {
     id: "understand",
@@ -30,7 +30,7 @@ const chapters = [
     icon: Layers,
     label: "02 / PROPOSED MEMORY",
     example: "PostgreSQL is the selected database for Project Atlas.",
-    detail: "Decision ┬╖ Source attached ┬╖ Awaiting your review",
+    detail: "Decision · Source attached · Awaiting your review",
   },
   {
     id: "remember",
@@ -40,7 +40,7 @@ const chapters = [
     icon: GitBranch,
     label: "03 / REVIEWED CONTEXT",
     example: "Project Atlas / Architecture / Database decision",
-    detail: "Approved by you ┬╖ Version 1 ┬╖ Project-scoped",
+    detail: "Approved by you · Version 1 · Project-scoped",
   },
   {
     id: "reuse",
@@ -50,8 +50,8 @@ const chapters = [
     icon: ArrowUpRight,
     label: "04 / AUTHORIZED RETRIEVAL",
     example:
-      "ΓÇ£WeΓÇÖre using PostgreSQL for Atlas. I have the decision and its source.ΓÇ¥",
-    detail: "Scoped agent access ┬╖ Original evidence included",
+      "“We’re using PostgreSQL for Atlas. I have the decision and its source.”",
+    detail: "Scoped agent access · Original evidence included",
   },
 ] as const;
 
@@ -93,7 +93,7 @@ export function ContinuityStory() {
           </h2>
           <p>
             A useful memory is more than a saved transcript. It is a decision, a
-            preference, or a piece of contextΓÇöwith the evidence behind it.
+            preference, or a piece of context—with the evidence behind it.
           </p>
           <nav className="story-index" aria-label="Memory lifecycle">
             {chapters.map((chapter, index) => (
