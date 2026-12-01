@@ -59,6 +59,26 @@ def test_health_login_and_revocable_rotating_sessions(platform):
     assert client.get("/api/v1/memories", headers=current).status_code == 401
 
 
+def test_password_change_revokes_all_old_sessions(platform):
+    _, client, owner, _, _, first = platform
+    credentials = {"email": "owner@example.test", "password": "correct horse battery staple"}
+    second = client.post("/api/v1/auth/login", json=credentials).json()
+    second_headers = {"Authorization": "Bearer " + second["access_token"]}
+    rejected = client.patch("/api/v1/auth/user", headers=owner, json={
+        "current_password": "wrong password", "password": "a replacement secure password"})
+    assert rejected.status_code == 401
+    assert client.get("/api/v1/auth/user", headers=second_headers).status_code == 200
+    changed = client.patch("/api/v1/auth/user", headers=owner, json={
+        "current_password": credentials["password"], "password": "a replacement secure password"})
+    assert changed.status_code == 200
+    for token, headers in [(first, owner), (second, second_headers)]:
+        assert client.get("/api/v1/auth/user", headers=headers).status_code == 401
+        assert client.post("/api/v1/auth/refresh", json={"refresh_token": token["refresh_token"]}).status_code == 401
+    assert client.post("/api/v1/auth/login", json=credentials).status_code == 401
+    credentials["password"] = "a replacement secure password"
+    assert client.post("/api/v1/auth/login", json=credentials).status_code == 200
+
+
 def test_import_review_query_and_immediate_connection_permissions(platform):
     app, client, owner, w, p, _ = platform
     imported, raw = capture(client, owner, w, p)

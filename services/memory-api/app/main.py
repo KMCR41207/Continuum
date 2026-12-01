@@ -165,6 +165,9 @@ def create_app(settings=None, vector_store=None):
             if not 12 <= len(body["password"]) <= 128:
                 deny("Password must have 12–128 characters", 422)
             user.password_hash = passwords.hash(body["password"])
+            # A stolen access or refresh token must not survive a password change.
+            for session in db.scalars(select(SessionToken).where(SessionToken.user_id == user.id)):
+                session.revoked = True
         if "email" in body:
             deny("Local email changes require administrator verification")
         if "data" in body:
