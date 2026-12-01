@@ -11,6 +11,7 @@ services:
       - continuum-models:/home/continuum/.cache
     ports: ["127.0.0.1:8000:8000"]
     depends_on: [chroma]
+    networks: [default, vectors]
     healthcheck:
       test: ["CMD", ".venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
       interval: 30s
@@ -28,12 +29,15 @@ services:
       - continuum-models:/home/continuum/.cache
     depends_on:
       api: {condition: service_healthy}
+    networks: [default, vectors]
     restart: unless-stopped
   chroma:
     image: chromadb/chroma:1.5.9
     environment:
       ANONYMIZED_TELEMETRY: "False"
     volumes: ["continuum-chroma:/data"]
+    # No host port and no frontend-network access. Only API/worker may connect.
+    networks: [vectors]
     restart: unless-stopped
   web:
     build:
@@ -46,3 +50,6 @@ volumes:
   continuum-data:
   continuum-chroma:
   continuum-models:
+networks:
+  vectors:
+    internal: true
