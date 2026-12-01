@@ -14,7 +14,7 @@ const nodes: CoreNode[] = [
     id: "source",
     label: "Conversation",
     kind: "source",
-    detail: "Authorized source ┬╖ original wording retained.",
+    detail: "Authorized source · original wording retained.",
   },
   {
     id: "project",
@@ -26,7 +26,7 @@ const nodes: CoreNode[] = [
     id: m.id,
     label: m.category,
     kind: "memory" as const,
-    detail: `${m.project} ┬╖ ${m.content} Source: ${m.source}. Evidence: ${m.evidence}`,
+    detail: `${m.project} · ${m.content} Source: ${m.source}. Evidence: ${m.evidence}`,
   })),
 ];
 export function MemoryCore({
@@ -167,9 +167,9 @@ export function MemoryCore({
         {!show3d && (
           <div className="core-static" aria-hidden="true">
             <span>CONVERSATION</span>
-            <i>Γåô</i>
+            <i>↓</i>
             <b>Continuum</b>
-            <i>Γåô</i>
+            <i>↓</i>
             <span>
               {state.project} / {state.mode.toUpperCase()}
             </span>
@@ -177,7 +177,7 @@ export function MemoryCore({
         )}
         <div className="core-hover" aria-hidden="true">
           {hovered ||
-            (show3d ? "Drag to orbit ┬╖ select a node" : "Simplified view")}
+            (show3d ? "Drag to orbit · select a node" : "Simplified view")}
         </div>
       </div>
       {!narrative && (
@@ -208,7 +208,7 @@ export function MemoryCore({
                 setState((s) => ({ ...s, zoom: Math.max(-1, s.zoom - 0.5) }))
               }
             >
-              ΓêÆ
+              −
             </button>
             <button
               disabled={!show3d}

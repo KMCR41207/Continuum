@@ -6,7 +6,7 @@ async function loadGlb(
   THREE: typeof THREE_TYPES,
   url: string,
 ): Promise<THREE_TYPES.Group> {
-  // @ts-ignore ΓÇö three/addons is a valid package export path at runtime
+  // @ts-ignore — three/addons is a valid package export path at runtime
   const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js");
   return new Promise((resolve, reject) => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -24,7 +24,7 @@ export function createMemoryScene(
   failed: () => void,
 ) {
   // All Three.js work is deferred into an async IIFE so the module itself
-  // does NOT statically import three ΓÇö keeping it out of the main bundle.
+  // does NOT statically import three — keeping it out of the main bundle.
   let disposed = false;
   const api = {
     update(_next: SceneState) { pendingState = _next; resolved?.update(_next); },
@@ -127,7 +127,7 @@ function buildScene(
     dot: THREE_TYPES.Mesh;
   }[] = [];
 
-  // Agent GLB paths ΓÇö only chatgpt and claude get real models
+  // Agent GLB paths — only chatgpt and claude get real models
   const agentGlbPaths: Record<string, string> = {
     chatgpt: "/models/chatgpt.glb",
     claude: "/models/claude.glb",

@@ -19,7 +19,7 @@ export function Home() {
         <div className="hero-copy">
           <Eyebrow>
             <span className="tiny-cross">+</span> EVERY AI STARTS FRESH. YOU
-            SHOULDNΓÇÖT HAVE TO.
+            SHOULDN’T HAVE TO.
           </Eyebrow>
           <h1>
             <span className="title-line">Good thinking</span>{" "}
@@ -46,7 +46,7 @@ export function Home() {
         <div className="hero-visual">
           <div className="visual-annotation">
             <span>THE LIVING ARCHIVE</span>
-            <span>FIG. 01 Γåÿ</span>
+            <span>FIG. 01 ↘</span>
           </div>
           <div className="archive-path" aria-hidden="true">
             <span>
@@ -94,8 +94,8 @@ export function Home() {
       </section>
       <div className="scroll-ticker" aria-hidden="true">
         <div className="ticker-track">
-          A thought. <em>A thread.</em> A through line. <span>Γåù</span> A
-          thought. <em>A thread.</em> A through line. <span>Γåù</span>
+          A thought. <em>A thread.</em> A through line. <span>↗</span> A
+          thought. <em>A thread.</em> A through line. <span>↗</span>
         </div>
       </div>
       <section className="editorial-section content" id="how-it-works">
@@ -109,7 +109,7 @@ export function Home() {
         </div>
         <div className="split-section">
           <h2 className="scroll-ink">
-            {"Your best thinking shouldnΓÇÖt live in separate tabs."
+            {"Your best thinking shouldn’t live in separate tabs."
               .split(" ")
               .map((word, index) => (
                 <span key={index}>
@@ -125,7 +125,7 @@ export function Home() {
             </p>
             <p>
               Each conversation holds a piece of the picture. Switching tools
-              shouldnΓÇÖt mean rebuilding it from memoryΓÇöor explaining yourself
+              shouldn’t mean rebuilding it from memory—or explaining yourself
               all over again.
             </p>
             <div className="context-comparison">
@@ -197,7 +197,7 @@ export function Home() {
         </div>
         <div className="memory-preview">
           <div className="archive-tab">
-            A RECORD, NOT A BLACK BOX <span>Γåô</span>
+            A RECORD, NOT A BLACK BOX <span>↓</span>
           </div>
           <div className="preview-header">
             <span>MEMORY DETAIL</span>
@@ -206,14 +206,14 @@ export function Home() {
           <div className="preview-content">
             <span className="pill">Preference</span>
             <h3>
-              ΓÇ£Keep explanations concise.
+              “Keep explanations concise.
               <br />
-              Include a practical example.ΓÇ¥
+              Include a practical example.”
             </h3>
             <dl>
               <div>
                 <dt>Scope</dt>
-                <dd>Personal ┬╖ All projects</dd>
+                <dd>Personal · All projects</dd>
               </div>
               <div>
                 <dt>Evidence</dt>
@@ -275,7 +275,7 @@ export function Home() {
             Keep the parts that make the next one better.
           </p>
           <span className="closing-mark" aria-hidden="true">
-            Γåù
+            ↗
           </span>
         </div>
       </section>
