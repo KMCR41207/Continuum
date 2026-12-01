@@ -27,3 +27,10 @@ CONTINUUM.local.md
 
 # Session summaries with tokens/keys
 SESSION-SUMMARY-*.md
+
+# Local security test tools and private tutorial source captures
+.security-tools/
+.security-test-env/
+.security-python/
+.security-cache/
+artifacts/

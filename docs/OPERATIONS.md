@@ -2,7 +2,7 @@
 
 ## Database
 
-Apply SQL migrations 001 through 006 in filename order with the Supabase migration role. Migration 005 requires pgvector in the `extensions` schema. On an existing project with pgvector installed in another schema, inspect and move/configure the extension schema before applying 005; do not drop existing vectors. `service_role`, `authenticated`, `anon` and the Supabase `auth.users` schema must exist. Fresh test databases emulate these explicitly.
+Apply SQL migrations 001 through 010 in filename order with the Supabase migration role. Migration 005 requires pgvector in the `extensions` schema. On an existing project with pgvector installed in another schema, inspect and move/configure the extension schema before applying 005; do not drop existing vectors. `service_role`, `authenticated`, `anon` and the Supabase `auth.users` schema must exist. Fresh test databases emulate these explicitly. Storage setup generates its downloadable SQL directly from these versioned migrations; there is no separate SQL bundle to maintain.
 
 Each migration is transactional. Back up before applying. Do not roll back by deleting the new tables: they may hold invitations, subscriptions, jobs and user data. On a failed migration, PostgreSQL rolls back that migration. After a successful migration, prefer a forward corrective migration or restore the pre-migration backup during a coordinated maintenance window. Stop the API and worker before restoring, and reconcile Stripe state afterwards. Older frontend versions can still read base data; do not run an old worker against an unknown queue schema.
 
@@ -58,7 +58,7 @@ Account deletion removes the Supabase auth row transactionally with its dependen
 
 `pnpm test`, `pnpm test:e2e`, `pnpm test:connections-ui`, `pnpm build`.
 
-Local SQL/protocol tests use PGlite with pgvector and a test-only Auth identity shim. Browser product tests use clearly identified wire fixtures. Live Supabase Auth/SMTP, Stripe test checkout and real embeddings must be tested separately with configured services. The final feature/status matrix is in `PRODUCT-IMPLEMENTATION-STATUS.md` at the repository root.
+Local SQL/protocol tests use PGlite with pgvector and a test-only Auth identity shim. Browser product tests use clearly identified wire fixtures. Live Supabase Auth/SMTP, Stripe test checkout and real embeddings must be tested separately with configured services.
 
 ## Capture investigation
 

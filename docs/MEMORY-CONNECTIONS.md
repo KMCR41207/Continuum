@@ -2,7 +2,7 @@
 
 ## Current product extension
 
-The subsequent product pass adds migrations 004–006, HTTP MCP with an actual local HTTP-client test, opted-in 384-dimensional pgvector indexing and hybrid search with full-text fallback, durable import/embedding jobs, destination-specific reviewed handoffs, workspace teams, configurable usage limits, billing/deletion architecture and expanded exports. See [the current product status](../PRODUCT-IMPLEMENTATION-STATUS.md) and [operations guide](OPERATIONS.md). No named provider or live embedding/payment service has been connected.
+The subsequent product pass adds migrations 004–006, HTTP MCP with an actual local HTTP-client test, opted-in 384-dimensional pgvector indexing and hybrid search with full-text fallback, durable import/embedding jobs, destination-specific reviewed handoffs, workspace teams, configurable usage limits, billing/deletion architecture and expanded exports. See the [operations guide](OPERATIONS.md) for setup and verification limits.
 
 ## Audit result
 
