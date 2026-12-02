@@ -4,6 +4,7 @@ import {
   useCallback,
   createContext,
   useContext,
+  Suspense,
 } from "react";
 import { NavLink, Navigate, Outlet, useNavigate } from "react-router-dom";
 import {
@@ -24,7 +25,7 @@ import {
   BookOpen,
   ArrowUpRight,
 } from "lucide-react";
-import { Brand, Notice, ActionLink } from "./ui";
+import { Brand, Notice, ActionLink, PageLoading } from "./ui";
 import { useAuth } from "../lib/AuthContext";
 import { configured, db, personalStorageRequired, accountDb } from "../lib/supabase";
 import { StorageAccountGate } from "./PersonalStorageGate";
@@ -232,7 +233,7 @@ function WorkspaceLayout() {
               <span className="status-dot" /> Private workspace
             </span>
           </div>
-          <Outlet key={workspace.id} />
+          <Suspense fallback={<PageLoading />}><Outlet key={workspace.id} /></Suspense>
         </main>
       </div>
     </WorkspaceContext.Provider>

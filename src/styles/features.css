@@ -656,3 +656,10 @@
     padding: 18px;
   }
 }
+.page-loading {
+  min-height: 45vh;
+  display: grid;
+  place-items: center;
+  color: var(--color-muted, #657080);
+  padding: 32px 20px;
+}

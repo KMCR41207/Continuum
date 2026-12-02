@@ -1,11 +1,24 @@
-import { useState, useEffect, useRef } from "react";
-import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { Menu, X, ArrowUpRight, User, LogOut, LayoutDashboard } from "lucide-react";
-import { Brand } from "./ui";
+import { Suspense, useState, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import {
+  Link,
+  NavLink,
+  Outlet,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
+import {
+  Menu,
+  X,
+  ArrowUpRight,
+  User,
+  LogOut,
+  LayoutDashboard,
+} from "lucide-react";
+import { Brand, PageLoading } from "./ui";
 import { brand } from "../config/brand";
 import { selfHosted } from "../lib/localBackend";
 import { useAuth } from "../lib/AuthContext";
-import { db } from "../lib/supabase";
+import { accountDb } from "../lib/supabase";
 import { useEditorialMotion } from "../lib/useEditorialMotion";
 import { useAos } from "../lib/useAos";
 import "../styles/editorial.css";
@@ -14,6 +27,7 @@ import "../styles/immersive.css";
 export function PublicLayout() {
   const [open, setOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [profileError, setProfileError] = useState("");
   const location = useLocation();
   const navigate = useNavigate();
   const { session } = useAuth();
@@ -31,8 +45,6 @@ export function PublicLayout() {
     () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
   const reduced = userReduced || systemReduced;
-  useEditorialMotion(site, location.pathname, reduced);
-  useAos(site, location.pathname, reduced);
   useEffect(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
     const change = () => setSystemReduced(media.matches);
@@ -47,22 +59,6 @@ export function PublicLayout() {
   }, [reduced]);
   useEffect(() => {
     setOpen(false);
-    const frame = requestAnimationFrame(() => {
-      if (location.hash) {
-        let anchor = location.hash.slice(1);
-        try {
-          anchor = decodeURIComponent(anchor);
-        } catch {
-          /* malformed URL: keep literal fragment */
-        }
-        // A route change must finish positioning before scroll timelines measure it.
-        // In-page chapter links retain native smooth scrolling.
-        document
-          .getElementById(anchor)
-          ?.scrollIntoView({ behavior: "instant" });
-      } else window.scrollTo({ top: 0, behavior: "instant" });
-    });
-    return () => cancelAnimationFrame(frame);
   }, [location]);
   useEffect(() => {
     if (!open) return;
@@ -80,7 +76,10 @@ export function PublicLayout() {
   useEffect(() => {
     if (!profileOpen) return;
     const handler = (e: MouseEvent) => {
-      if (profileRef.current && !profileRef.current.contains(e.target as Node)) {
+      if (
+        profileRef.current &&
+        !profileRef.current.contains(e.target as Node)
+      ) {
         setProfileOpen(false);
       }
     };
@@ -89,9 +88,15 @@ export function PublicLayout() {
   }, [profileOpen]);
 
   async function signOut() {
-    await db().auth.signOut();
-    setProfileOpen(false);
-    navigate("/");
+    setProfileError("");
+    try {
+      const { error } = await accountDb().auth.signOut();
+      if (error) throw error;
+      setProfileOpen(false);
+      navigate("/");
+    } catch {
+      setProfileError("Unable to sign out. Please try again.");
+    }
   }
 
   const userEmail = session?.user?.email ?? "";
@@ -131,7 +136,11 @@ export function PublicLayout() {
             <NavLink to="/docs">Docs</NavLink>
             <div className="nav-account">
               {/* Always show Open App button */}
-              <Link className="button small" to="/app" aria-label="Open workspace">
+              <Link
+                className="button small"
+                to="/app"
+                aria-label="Open workspace"
+              >
                 <LayoutDashboard size={14} />
                 Open app
               </Link>
@@ -150,6 +159,7 @@ export function PublicLayout() {
                   {profileOpen && (
                     <div className="profile-dropdown" role="menu">
                       <div className="profile-email">{userEmail}</div>
+                      {profileError && <p role="alert">{profileError}</p>}
                       <Link
                         className="profile-item"
                         to="/app"
@@ -195,7 +205,9 @@ export function PublicLayout() {
         </div>
       </header>
       <main id="main" tabIndex={-1}>
-        <Outlet />
+        <Suspense fallback={<PageLoading />}>
+          <PublicRouteContent site={site} reduced={reduced} />
+        </Suspense>
       </main>
       <footer className="site-footer">
         <div className="footer-signature" aria-hidden="true">
@@ -265,4 +277,30 @@ export function PublicLayout() {
       </footer>
     </div>
   );
+}
+
+function PublicRouteContent({
+  site,
+  reduced,
+}: {
+  site: RefObject<HTMLDivElement | null>;
+  reduced: boolean;
+}) {
+  const location = useLocation();
+  useEditorialMotion(site, location.pathname, reduced);
+  useAos(site, location.pathname, reduced);
+  useLayoutEffect(() => {
+    if (location.hash) {
+      let anchor = location.hash.slice(1);
+      try {
+        anchor = decodeURIComponent(anchor);
+      } catch {
+        /* malformed URL: keep literal fragment */
+      }
+      // A route change must finish positioning before scroll timelines measure it.
+      // In-page chapter links retain native smooth scrolling.
+      document.getElementById(anchor)?.scrollIntoView({ behavior: "instant" });
+    } else window.scrollTo({ top: 0, behavior: "instant" });
+  }, [location]);
+  return <Outlet />;
 }
