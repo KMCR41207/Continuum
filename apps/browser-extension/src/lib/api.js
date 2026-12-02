@@ -76,10 +76,14 @@ async function callApi(config, operation, body) {
 
 /** Upload a captured conversation. */
 export async function upload(config, conversation) {
-  return callApi(config, "capture_conversation", {
+  const result = await callApi(config, "capture_conversation", {
     project_id: config.project || null,
     conversation,
   });
+  if (!result || typeof result.id !== "string" || !result.id.trim()) {
+    throw new Error("Continuum did not confirm the saved conversation. Capture remains queued.");
+  }
+  return result;
 }
 
 /** Fetch available projects for the project picker. */
