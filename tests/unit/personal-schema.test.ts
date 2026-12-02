@@ -20,10 +20,15 @@ it("installs the complete personal database schema and protects its compatibilit
     await pg.exec(
       "select set_config('request.jwt.claim.sub','11111111-1111-4111-8111-111111111111',false); set role authenticated;",
     );
-    const result = await pg.query<{ status: { schema_version: number } }>(
+    const result = await pg.query<{ status: { schema_version: number; compatible: boolean; missing_rpcs: string[]; unsafe_tables: string[] } }>(
       "select public.personal_storage_status() status",
     );
-    expect(result.rows[0].status.schema_version).toBe(10);
+    expect(result.rows[0].status.schema_version).toBe(20);
+    expect(result.rows[0].status).toMatchObject({ compatible: true, missing_rpcs: [], unsafe_tables: [] });
+    await pg.exec("reset role; alter table public.devices disable row level security; set role authenticated;");
+    const unsafe = await pg.query<{ status: { compatible: boolean; unsafe_tables: string[] } }>("select public.personal_storage_status() status");
+    expect(unsafe.rows[0].status.compatible).toBe(false);
+    expect(unsafe.rows[0].status.unsafe_tables).toContain("devices");
     await pg.exec("reset role; set role anon;");
     await expect(
       pg.query("select public.personal_storage_status()"),
