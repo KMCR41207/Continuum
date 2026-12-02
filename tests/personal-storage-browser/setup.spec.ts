@@ -16,7 +16,7 @@ function session(id: string) {
     },
   };
 }
-async function fixture(page: Page, schemaVersion = 10) {
+async function fixture(page: Page, schemaVersion = 20) {
   const accountWrites: string[] = [],
     personalCalls: string[] = [];
   await page.addInitScript(
@@ -39,7 +39,7 @@ async function fixture(page: Page, schemaVersion = 10) {
     if (url.includes("/token")) data = session(personalUser);
     if (url.includes("/user")) data = session(personalUser).user;
     if (url.includes("personal_storage_status"))
-      data = { schema_version: schemaVersion };
+      data = { schema_version: schemaVersion, compatible: schemaVersion === 20 };
     if (url.includes("/workspaces"))
       data = [
         {
@@ -153,7 +153,7 @@ test("downloads the full schema only when requested", async ({ page }) => {
   expect(sql).toContain("create table public.workspaces");
   expect(sql).toContain("enable row level security");
   expect(sql).toContain("personal_storage_status");
-  expect(sql).toContain("'schema_version', 10");
+  expect(sql).toContain("'schema_version',20");
 });
 
 test("explains database credentials and provider email limits without retrying signup", async ({

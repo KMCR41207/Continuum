@@ -8,9 +8,9 @@ import { selfHosted } from "../../lib/localBackend";
 
 type Device = {
   id: string;
-  device_name: string;
+  name: string;
   platform: string | null;
-  last_seen_at: string;
+  last_seen: string;
   created_at: string;
   revoked_at: string | null;
 };
@@ -40,8 +40,7 @@ export function DevicesPage() {
     setBusy(true);
     setError("");
     const r = await db().rpc("revoke_device", {
-      p_workspace: workspace.id,
-      p_device_id: deviceId,
+      p_device: deviceId,
       p_revoke_token: revokeToken,
     });
     if (r.error) setError(r.error.message);
@@ -51,7 +50,7 @@ export function DevicesPage() {
 
   function statusOf(d: Device) {
     if (d.revoked_at) return "revoked";
-    const ago = Date.now() - new Date(d.last_seen_at).getTime();
+    const ago = Date.now() - new Date(d.last_seen).getTime();
     if (ago > 7 * 24 * 3600 * 1000) return "stale";
     return "active";
   }
@@ -89,11 +88,11 @@ export function DevicesPage() {
             return (
               <div className="device-row" key={d.id}>
                 <div className="device-info">
-                  <strong>{d.device_name}</strong>
+                  <strong>{d.name}</strong>
                   {d.platform && <span style={{ marginLeft: "0.5rem", fontSize: "0.8rem", color: "var(--color-muted,#888)" }}>{d.platform}</span>}
                   <small>
                     Registered {new Date(d.created_at).toLocaleString()} ·{" "}
-                    Last seen {new Date(d.last_seen_at).toLocaleString()}
+                    Last seen {new Date(d.last_seen).toLocaleString()}
                     {d.revoked_at && ` · Revoked ${new Date(d.revoked_at).toLocaleString()}`}
                   </small>
                 </div>

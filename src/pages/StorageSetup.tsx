@@ -80,9 +80,9 @@ export function StorageSetup({ accountId }: { accountId: string }) {
       const auth = await client.auth.signInWithPassword(credentials);
       if (auth.error) throw auth.error;
       const checked = await client.rpc("personal_storage_status");
-      if (checked.error || checked.data?.schema_version !== 10)
+      if (checked.error || checked.data?.schema_version !== 20 || checked.data?.compatible !== true)
         throw new Error(
-          "Database setup is incomplete. Apply the downloaded schema in a new project, or migration 010 to an existing Continuum project.",
+          "Database setup is incomplete. Apply the downloaded schema in a new project, or the reconciled migrations through 020 to an existing version-10 project.",
         );
       const tables = await Promise.all(
         [
