@@ -181,7 +181,7 @@ test("agent capability ring and MCP architecture expose truthful selected detail
 }, info) => {
   await page.goto("/integrations");
   await page
-    .locator(".agent-ring")
+    .locator(".agent-orbit")
     .getByRole("button", { name: "Codex", exact: true })
     .click();
   await expect(page.locator(".orbit-detail")).toContainText(

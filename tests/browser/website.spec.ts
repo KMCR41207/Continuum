@@ -46,7 +46,7 @@ test("integration search and details accurately show capabilities", async ({
     .getByRole("button", { name: /Client setup required Codex/ })
     .click();
   await expect(page.getByRole("dialog")).toContainText(
-    "No live provider connection is claimed",
+    "provider session unverified",
   );
   await page.getByRole("button", { name: "Close dialog" }).click();
   await page
@@ -82,7 +82,7 @@ test("public calls to action lead to setup instead of unavailable authentication
     page.getByRole("link", { name: "Connection setup", exact: true }),
   ).toHaveAttribute("href", "/docs#setup");
   await expect(
-    page.getByRole("link", { name: "Setup guide", exact: true }),
+    page.getByRole("link", { name: "Read the setup guide", exact: true }),
   ).toHaveAttribute("href", "/docs#setup");
   await expect(page.locator('a[href="/signin"], a[href="/signup"]')).toHaveCount(
     0,
