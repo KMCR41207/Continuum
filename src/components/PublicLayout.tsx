@@ -18,7 +18,7 @@ import { Brand, PageLoading } from "./ui";
 import { brand } from "../config/brand";
 import { selfHosted } from "../lib/localBackend";
 import { useAuth } from "../lib/AuthContext";
-import { accountDb } from "../lib/supabase";
+import { accountDb, configured } from "../lib/supabase";
 import { useEditorialMotion } from "../lib/useEditorialMotion";
 import { useAos } from "../lib/useAos";
 import "../styles/editorial.css";
@@ -186,7 +186,7 @@ export function PublicLayout() {
                     </div>
                   )}
                 </div>
-              ) : (
+              ) : configured ? (
                 /* Not logged in: show Sign in + Get started */
                 <>
                   <Link className="button small secondary" to="/signin">
@@ -199,7 +199,7 @@ export function PublicLayout() {
                     </Link>
                   )}
                 </>
-              )}
+              ) : null}
             </div>
           </nav>
         </div>
