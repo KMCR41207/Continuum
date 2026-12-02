@@ -2,6 +2,9 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { X, ArrowUpRight, ArrowRight } from "lucide-react";
 import { Link } from "react-router-dom";
 import { brand } from "../config/brand";
+export function PageLoading() {
+  return <div className="page-loading" role="status" aria-live="polite">Loading page…</div>;
+}
 export function Brand({ compact = false }: { compact?: boolean }) {
   return (
     <Link className="brand" to="/" aria-label={`${brand.name} home`}>

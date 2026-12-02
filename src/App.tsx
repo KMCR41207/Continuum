@@ -7,6 +7,7 @@ import { StorageAccountGate } from "./components/PersonalStorageGate";
 import { personalStorageRequired } from "./lib/supabase";
 import { Home } from "./pages/Home";
 import { selfHosted } from "./lib/localBackend";
+import { PageLoading } from "./components/ui";
 
 // Route-level code splitting — keeps the initial bundle lean.
 // Each lazy chunk is only downloaded when the user navigates to that route.
@@ -42,13 +43,9 @@ const JobsPage     = lazy(() => import("./pages/app/ProductPages").then((m) => (
 const SecurityPage = lazy(() => import("./pages/app/ProductPages").then((m) => ({ default: m.SecurityPage })));
 
 // Minimal fallback shown while a lazy chunk is downloading (no layout shift).
-function PageFallback() {
-  return <div style={{ minHeight: "60vh" }} aria-hidden="true" />;
-}
-
 export function App() {
   return (
-    <Suspense fallback={<PageFallback />}>
+    <Suspense fallback={<PageLoading />}>
       <Routes>
         <Route element={<PublicLayout />}>
           <Route index element={<Home />} />
