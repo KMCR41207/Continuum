@@ -16,6 +16,7 @@
 
 import type { ConversationInput, Proposal } from "../src/lib/memory.ts";
 import { normalize } from "../src/lib/memory.ts";
+import { providerEndpoint } from "./providerEndpoint.ts";
 
 export interface ExtractionProvider {
   model: string;
@@ -150,9 +151,7 @@ export function extractionProvider(
   if (!env.EXTRACTION_URL || !env.EXTRACTION_MODEL || !env.EXTRACTION_API_KEY)
     return null;
 
-  const url = new URL(env.EXTRACTION_URL);
-  if (url.protocol !== "https:")
-    throw new Error("Extraction endpoint must use HTTPS");
+  const url = providerEndpoint(env.EXTRACTION_URL, "Extraction");
 
   const model = env.EXTRACTION_MODEL;
   const maxTokens = Number(env.EXTRACTION_MAX_TOKENS || "2048");
