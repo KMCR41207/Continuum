@@ -62,3 +62,10 @@ Run `npm audit`, `npm test`, `npm run test:extension`, `npm run build`, and
 environment described in `services/memory-api/README.md`, run `pytest`, and audit
 the dependencies exported from `uv.lock` with `pip-audit`. Review rather than
 automatically suppressing or applying major upgrades for any reported advisory.
+
+
+## 3 December 2026 follow-up
+
+Patched transitive cross-spawn 7.0.6 to 7.1.0 for GHSA-ghv9-86vm-4v8m (Windows batch-file command injection). npm audit after the update reports zero known vulnerabilities. npm/pnpm overrides and the tracked pnpm lock enforce the patched version.
+
+Extension queue entries and duplicate tracking are now credential-bound. Legacy unbound entries are not uploaded under a replacement credential. Capture is acknowledged only after a conversation ID is returned. Regression coverage includes credential changes, concurrent captures, service-worker reinitialization and missing save acknowledgements. See docs/QA-2026-12-03.md for current scope and unresolved personal-project/Chroma limitations.

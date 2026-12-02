@@ -1,5 +1,21 @@
 # Continuum — verified progress update
 
+## Latest core integration pass ? 3 December 2026
+
+See [the complete verification report](docs/QA-2026-12-03.md) for evidence and limits.
+
+- Fixed credential isolation in the extension queue/deduplication and false save acknowledgements; rebuilt Chrome/Firefox packages as 0.2.5.
+- Patched cross-spawn to 7.1.0. Fresh npm audit: zero known vulnerabilities. Optional Chroma advisories remain unresolved upstream.
+- Passed 158 unit/SQL/protocol tests, 38 extension tests and all 54 desktop/mobile browser cases. TypeScript and production/extension builds passed.
+- Live permitted backend: correct project association, concurrent duplicate prevention, same-ID append to 240 messages, stale-snapshot protection and fresh MCP client readback passed. Test record: `62c3bfe5-3e11-4b8d-840c-36b6dc9e5e7d`.
+- Live private QA relay create/post/read/close passed. Kiro authenticated; Codex lacks its stored token, Claude Code lacks a Continuum entry and Cursor has invalid MCP JSON.
+- Personal-project login and deployed migration/RLS ledger remain blocked by missing authenticated access. Checked-in migrations also lack device/relay/activity RPC definitions present in the older live database; full fresh-project compatibility is not verified.
+- Deployed API reports extraction and semantic providers unconfigured. No paid infrastructure enabled. Actual installed-browser capture/restart, live owner device revocation, cross-user invitations and hosted LLM/worker completion remain pending.
+- Four fix commits published through `76b7a37`; Vercel production READY. Deployment details and remaining work are in the report.
+
+## Previous audit ? 2 December 2026
+
+
 Updated 2 December 2026 (Asia/Calcutta). Audit and reporting only; no application logic changed in this pass.
 
 ## Scope and evidence
