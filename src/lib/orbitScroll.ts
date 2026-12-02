@@ -22,20 +22,22 @@ export function mountOrbitScroll(root: HTMLElement) {
   media.add(
     "(min-width:901px) and (prefers-reduced-motion: no-preference)",
     () => {
-      gsap.fromTo(
-        root.querySelector(".agent-ring"),
-        { "--orbit-turn": "-25deg" },
-        {
-          "--orbit-turn": "30deg",
-          ease: "none",
-          scrollTrigger: {
-            trigger: root,
-            start: "top 85%",
-            end: "bottom 30%",
-            scrub: 0.5,
+      const ring = root.querySelector(".agent-ring");
+      if (ring)
+        gsap.fromTo(
+          ring,
+          { "--orbit-turn": "-25deg" },
+          {
+            "--orbit-turn": "30deg",
+            ease: "none",
+            scrollTrigger: {
+              trigger: root,
+              start: "top 85%",
+              end: "bottom 30%",
+              scrub: 0.5,
+            },
           },
-        },
-      );
+        );
       // Fade in the orbit layout on enter
       gsap.fromTo(
         root.querySelector(".orbit-layout"),

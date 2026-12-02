@@ -30,6 +30,7 @@ export function mountEditorialMotion(root: HTMLElement) {
         });
       select(".scroll-ink").forEach((block) => {
         const words = block.querySelectorAll(".ink-word");
+        if (!words.length) return;
         gsap.fromTo(
           words,
           { color: "#73776e" },
@@ -47,8 +48,10 @@ export function mountEditorialMotion(root: HTMLElement) {
         );
       });
       select(".scroll-ticker").forEach((ticker) => {
+        const track = ticker.querySelector(".ticker-track");
+        if (!track) return;
         gsap.fromTo(
-          ticker.querySelector(".ticker-track"),
+          track,
           { xPercent: 0 },
           {
             xPercent: desktop ? -18 : -10,
@@ -122,9 +125,10 @@ export function mountEditorialMotion(root: HTMLElement) {
           );
         }
         const memory = root.querySelector(".memory-section");
-        if (memory) {
+        const preview = memory?.querySelector(".memory-preview");
+        if (memory && preview) {
           gsap.fromTo(
-            memory.querySelector(".memory-preview"),
+            preview,
             { rotation: 3, scale: 0.92, y: 28 },
             {
               rotation: 0,
@@ -141,9 +145,10 @@ export function mountEditorialMotion(root: HTMLElement) {
           );
         }
         const sculpture = root.querySelector(".archive-sculpture");
-        if (sculpture && story) {
+        const orbit = sculpture?.querySelector(".archive-orbit");
+        if (sculpture && story && orbit) {
           gsap.fromTo(
-            sculpture.querySelector(".archive-orbit"),
+            orbit,
             { rotationY: -20, rotationX: 12 },
             {
               rotationY: 28,
