@@ -2,12 +2,13 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type * as THREE_TYPES from "three";
 import { integrations } from "../../config/integrations";
 import { useMotionPreference } from "../../lib/useMotionPreference";
+import { disposeScene } from "../../lib/disposeScene";
 
 /** Three.js + GLB orbit scene for the integrations page */
 function createOrbitScene(host: HTMLElement, onSelect: (id: string) => void) {
   // Dynamic imports to keep bundle lean
   let disposed = false, frame = 0, clock = 0, lastTime = performance.now();
-  let selectedId = "";
+  let selectedId = "", visible = false;
 
   const promise = (async () => {
     const THREE = await import("three");
@@ -64,6 +65,7 @@ function createOrbitScene(host: HTMLElement, onSelect: (id: string) => void) {
 
     loadGlb("/models/core.glb", 1.5)
       .then((glb) => {
+        if (disposed) { disposeScene(glb); return; }
         coreGlb = glb;
         coreGroup.add(glb);
         fallbackMesh.visible = false;
@@ -93,6 +95,7 @@ function createOrbitScene(host: HTMLElement, onSelect: (id: string) => void) {
       name: string;
       angle: number;
       glb: THREE_TYPES.Group | null;
+      baseScale: number;
       fallback: THREE_TYPES.Mesh;
       label: THREE_TYPES.Sprite;
       line: THREE_TYPES.Line;
@@ -141,13 +144,15 @@ function createOrbitScene(host: HTMLElement, onSelect: (id: string) => void) {
       const dot = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 12), dotMat);
       agentGroup.add(dot);
 
-      const entry: AgentEntry = { id: def.id, name: def.name, angle, glb: null, fallback, label, line, dot, pickProxy: proxy };
+      const entry: AgentEntry = { id: def.id, name: def.name, angle, glb: null, baseScale: 1, fallback, label, line, dot, pickProxy: proxy };
       agents.push(entry);
 
       if (def.glbUrl) {
         loadGlb(def.glbUrl, def.size)
           .then((glb) => {
+            if (disposed) { disposeScene(glb); return; }
             entry.glb = glb;
+            entry.baseScale = glb.scale.x;
             agentGroup.add(glb);
             fallback.visible = false;
             invalidate();
@@ -192,7 +197,7 @@ function createOrbitScene(host: HTMLElement, onSelect: (id: string) => void) {
     const ORBIT_R = 2.8;
     const draw = () => {
       frame = 0;
-      if (disposed) return;
+      if (disposed || !visible || document.hidden) return;
       const now = performance.now();
       clock += Math.min((now - lastTime) / 1000, 0.05);
       lastTime = now;
@@ -214,11 +219,9 @@ function createOrbitScene(host: HTMLElement, onSelect: (id: string) => void) {
         if (a.glb) {
           a.glb.position.set(px, py, pz);
           a.glb.rotation.y = clock * 0.7 + i;
-          // Maintain target size accounting for baseScale
-          const b = new THREE.Box3().setFromObject(a.glb);
-          const s = new THREE.Vector3(); b.getSize(s);
-          const sc = (0.52 * baseScale) / Math.max(s.x, s.y, s.z);
-          a.glb.scale.setScalar(sc);
+          // Keep the normalized scale stable instead of remeasuring a scaled
+          // model on every frame (which caused size oscillation and extra work).
+          a.glb.scale.setScalar(a.baseScale * baseScale);
           a.fallback.visible = false;
         } else {
           a.fallback.position.set(px, py, pz);
@@ -249,7 +252,7 @@ function createOrbitScene(host: HTMLElement, onSelect: (id: string) => void) {
       frame = requestAnimationFrame(draw);
     };
 
-    const invalidate = () => { if (!frame && !disposed) frame = requestAnimationFrame(draw); };
+    const invalidate = () => { if (!frame && !disposed && visible && !document.hidden) frame = requestAnimationFrame(draw); };
 
     const obs = new ResizeObserver(() => {
       const { width, height } = host.getBoundingClientRect();
@@ -262,11 +265,17 @@ function createOrbitScene(host: HTMLElement, onSelect: (id: string) => void) {
     obs.observe(host);
 
     // Visibility pause
-    const vis = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) { invalidate(); }
+    const visibilityChanged = () => {
+      host.dataset.rendering = visible && !document.hidden ? "visible" : "paused";
+      if (visible && !document.hidden) { lastTime = performance.now(); invalidate(); }
       else { cancelAnimationFrame(frame); frame = 0; }
+    };
+    const vis = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      visibilityChanged();
     });
     vis.observe(host);
+    document.addEventListener("visibilitychange", visibilityChanged);
 
     invalidate();
 
@@ -276,9 +285,11 @@ function createOrbitScene(host: HTMLElement, onSelect: (id: string) => void) {
         disposed = true;
         cancelAnimationFrame(frame);
         obs.disconnect(); vis.disconnect();
+        document.removeEventListener("visibilitychange", visibilityChanged);
         renderer.domElement.removeEventListener("pointerdown", onDown);
         renderer.domElement.removeEventListener("pointermove", onMove);
         renderer.domElement.removeEventListener("pointerup", onUp);
+        disposeScene(scene);
         renderer.dispose();
         renderer.forceContextLoss();
         renderer.domElement.remove();

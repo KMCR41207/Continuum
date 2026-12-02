@@ -1,5 +1,6 @@
 ﻿import type * as THREE_TYPES from "three";
 import type { CoreNode, SceneState } from "../components/immersive/demoData";
+import { disposeScene } from "./disposeScene";
 
 /** Loads a GLB from a URL using Three.js GLTFLoader. */
 async function loadGlb(
@@ -203,12 +204,13 @@ function buildScene(
       const capturedIndex = index;
       loadGlb(THREE, agentGlbPaths[node.id])
         .then((glb) => {
+          if (disposed) { disposeScene(glb); return; }
           const b = new THREE.Box3().setFromObject(glb);
           const s = new THREE.Vector3();
           b.getSize(s);
           const sc = 0.36 / Math.max(s.x, s.y, s.z);
           glb.scale.setScalar(sc);
-          (glb as THREE_TYPES.Group & { _baseScale?: number })._baseScale = 1;
+          (glb as THREE_TYPES.Group & { _baseScale?: number })._baseScale = sc;
           entries[capturedIndex].glbRoot = glb;
           ring.add(glb);
           entries[capturedIndex].mesh.visible = false;
@@ -232,7 +234,7 @@ function buildScene(
 
   const draw = () => {
     frame = 0;
-    if (!visible || disposed) return;
+    if (!visible || disposed || document.hidden) return;
     const now = performance.now();
     const dt = Math.min((now - lastTime) / 1000, 0.05);
     lastTime = now;
@@ -269,11 +271,6 @@ function buildScene(
       if (glbRoot) {
         glbRoot.position.set(px, py + Math.sin(clock * 1.2 + angle) * 0.05, pz);
         glbRoot.rotation.y = clock * 0.6 + angle;
-        if (!(glbRoot as THREE_TYPES.Group & { _baseScale?: number })._baseScale) {
-          const b = new THREE.Box3().setFromObject(glbRoot);
-          const s = new THREE.Vector3(); b.getSize(s);
-          (glbRoot as THREE_TYPES.Group & { _baseScale?: number })._baseScale = 0.36 / Math.max(s.x, s.y, s.z);
-        }
         const bs = (glbRoot as THREE_TYPES.Group & { _baseScale?: number })._baseScale!;
         glbRoot.scale.setScalar(bs * scaleFactor);
         glbRoot.visible = shown;
@@ -303,7 +300,7 @@ function buildScene(
   };
 
   const invalidate = () => {
-    if (!frame && visible && !disposed) frame = requestAnimationFrame(draw);
+    if (!frame && visible && !disposed && !document.hidden) frame = requestAnimationFrame(draw);
   };
 
   const resize = new ResizeObserver(() => {
@@ -315,16 +312,20 @@ function buildScene(
   });
   resize.observe(host);
 
-  const visibility = new IntersectionObserver(([entry]) => {
-    visible = entry.isIntersecting;
-    host.dataset.rendering = visible ? "visible" : "paused";
-    if (visible) invalidate();
+  const visibilityChanged = () => {
+    host.dataset.rendering = visible && !document.hidden ? "visible" : "paused";
+    if (visible && !document.hidden) { lastTime = performance.now(); invalidate(); }
     else {
       cancelAnimationFrame(frame);
       frame = 0;
     }
+  };
+  const visibility = new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting;
+    visibilityChanged();
   });
   visibility.observe(host);
+  document.addEventListener("visibilitychange", visibilityChanged);
 
   const ray = new THREE.Raycaster(),
     pointer = new THREE.Vector2();
@@ -408,14 +409,13 @@ function buildScene(
       cancelAnimationFrame(frame);
       resize.disconnect();
       visibility.disconnect();
+      document.removeEventListener("visibilitychange", visibilityChanged);
       renderer.domElement.removeEventListener("pointerdown", down);
       renderer.domElement.removeEventListener("pointermove", move);
       renderer.domElement.removeEventListener("pointerup", up);
       renderer.domElement.removeEventListener("pointercancel", cancel);
       renderer.domElement.removeEventListener("webglcontextlost", lost);
-      geometries.forEach((g) => g.dispose());
-      materials.forEach((m) => m.dispose());
-      textures.forEach((t) => t.dispose());
+      disposeScene(scene);
       renderer.dispose();
       renderer.forceContextLoss();
       renderer.domElement.remove();
