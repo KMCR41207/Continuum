@@ -1,6 +1,16 @@
 # Continuum — verified progress update
 
-## Latest core integration pass ? 3 December 2026
+## Latest blocker-resolution follow-up — 3 December 2026
+
+- Recovered missing device, workspace-agent, relay and activity RPC migration sources; fresh personal schemas now include migrations 001–020 and verify required RPC/RLS presence. Existing hosted projects require ledger/definition reconciliation before upgrade; no hosted SQL was applied.
+- Repaired Devices RPC contracts and cross-connection device-heartbeat authorization. Added safe loopback endpoints for free local model providers, retaining HTTPS for remote services.
+- Passed 195 unit/database/protocol tests, 38 extension tests and 54 browser tests. TypeScript, production build and Chrome/Firefox 0.2.5 builds passed. npm audit: zero known vulnerabilities.
+- CLI login and actual configured SDK MCP entries authenticated for Kiro, Codex, Cursor and Claude Code. Cursor settings were preserved; Kiro unchanged. Claude Code runtime is not installed; interactive IDE sessions remain unverified.
+- Live disposable-account authentication, RLS denial, invitation restrictions, device revocation and cross-agent relay permissions passed against the central backend. QA accounts/workspace cleaned up.
+- Three fix commits pushed directly to main through `fee4e62`; Vercel READY and Render live, both health checks HTTP 200. Full evidence and commit hashes: [verification report](docs/QA-2026-12-03.md).
+- Still blocked/unverified: personal-project SQL/authentication, actual installed-browser capture/restart, local models/continuous worker, interactive IDE use and owner credential rotation. Local runtime download failed with a connection reset; retries stopped at the user's request to finish quickly. No paid services enabled.
+
+## Earlier core integration pass — 3 December 2026
 
 See [the complete verification report](docs/QA-2026-12-03.md) for evidence and limits.
 
