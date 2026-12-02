@@ -137,7 +137,7 @@ test("anchors, menu keyboard control and route re-entry preserve a usable page",
 test("animation download failure leaves all content and demo controls usable", async ({
   page,
 }) => {
-  await page.route("**/src/lib/editorialMotion.ts*", (route) => route.abort());
+  await page.route(/\/(?:src\/lib\/editorialMotion\.ts|assets\/editorialMotion-[^/]+\.js)/, (route) => route.abort());
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await page
