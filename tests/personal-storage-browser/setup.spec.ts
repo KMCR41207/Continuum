@@ -131,3 +131,98 @@ test("rejects missing schema without falling back to the account database", asyn
   ).toBe(null);
   expect(calls.accountWrites).toEqual([]);
 });
+
+test("downloads the full schema only when requested", async ({ page }) => {
+  await fixture(page);
+  const schemaRequests: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/supabase/migrations/"))
+      schemaRequests.push(request.url());
+  });
+  await page.goto("/app");
+  await expect(
+    page.getByRole("heading", { name: "Set up your storage" }),
+  ).toBeVisible();
+  expect(schemaRequests).toHaveLength(0);
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download database schema" }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("continuum-personal-database.sql");
+  const { readFile } = await import("node:fs/promises");
+  const sql = await readFile((await file.path())!, "utf8");
+  expect(sql).toContain("create table public.workspaces");
+  expect(sql).toContain("enable row level security");
+  expect(sql).toContain("personal_storage_status");
+  expect(sql).toContain("'schema_version', 10");
+});
+
+test("explains database credentials and provider email limits without retrying signup", async ({
+  page,
+}) => {
+  await fixture(page);
+  await page.route(
+    "https://personal-test.supabase.co/auth/v1/token**",
+    (route) =>
+      route.fulfill({
+        status: 400,
+        contentType: "application/json",
+        body: JSON.stringify({
+          code: "invalid_credentials",
+          message: "Invalid login credentials",
+        }),
+      }),
+  );
+  let signupCalls = 0;
+  await page.route(
+    "https://personal-test.supabase.co/auth/v1/signup**",
+    (route) => {
+      signupCalls++;
+      return route.fulfill({
+        status: 429,
+        contentType: "application/json",
+        body: JSON.stringify({
+          code: "over_email_send_rate_limit",
+          message: "email rate limit exceeded",
+        }),
+      });
+    },
+  );
+  await page.goto("/app");
+  await fill(page);
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "not your Supabase administrator password",
+  );
+  await page.getByRole("combobox", { name: /Action/ }).selectOption("signup");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Avoid repeated signup attempts",
+  );
+  expect(signupCalls).toBe(1);
+});
+
+test("public profile signs out of the account before a personal database is connected", async ({
+  page,
+}) => {
+  await fixture(page);
+  let signedOut = false;
+  await page.route(
+    "https://account-test.supabase.co/auth/v1/logout**",
+    (route) => {
+      signedOut = true;
+      return route.fulfill({ status: 204 });
+    },
+  );
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/");
+  const menu = page.getByRole("button", { name: "Open menu", exact: true });
+  if (await menu.isVisible()) await menu.click();
+  await page.getByRole("button", { name: "Profile menu" }).click();
+  await page.getByRole("menuitem", { name: "Sign out", exact: true }).click();
+  await expect.poll(() => signedOut).toBe(true);
+  await expect(page.getByRole("button", { name: "Profile menu" })).toHaveCount(
+    0,
+  );
+  expect(errors).toEqual([]);
+});
