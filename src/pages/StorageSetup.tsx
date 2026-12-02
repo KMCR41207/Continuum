@@ -10,27 +10,40 @@ import {
 const migrations = import.meta.glob("../../supabase/migrations/*.sql", {
   query: "?raw",
   import: "default",
-  eager: true,
-}) as Record<string, string>;
+}) as Record<string, () => Promise<string>>;
 
 export function StorageSetup({ accountId }: { accountId: string }) {
   const [saved] = useState(() => readStorageConnection(accountId));
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  function downloadSchema() {
-    const sql = Object.entries(migrations)
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([, sql]) => sql)
-      .join("\n\n");
-    const url = URL.createObjectURL(
-      new Blob([sql], { type: "text/plain;charset=utf-8" }),
-    );
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "continuum-personal-database.sql";
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const [schemaBusy, setSchemaBusy] = useState(false);
+  async function downloadSchema() {
+    setSchemaBusy(true);
+    setError("");
+    try {
+      const sql = (
+        await Promise.all(
+          Object.entries(migrations)
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([, load]) => load()),
+        )
+      ).join("\n\n");
+      const url = URL.createObjectURL(
+        new Blob([sql], { type: "text/plain;charset=utf-8" }),
+      );
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "continuum-personal-database.sql";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setError(
+        "The schema could not be downloaded. Check your connection and try again.",
+      );
+    } finally {
+      setSchemaBusy(false);
+    }
   }
   async function connect(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -54,7 +67,10 @@ export function StorageSetup({ accountId }: { accountId: string }) {
         password: String(form.get("password")),
       };
       if (form.get("action") === "signup") {
-        const result = await client.auth.signUp({ ...credentials, options: { emailRedirectTo: window.location.origin + "/storage" } });
+        const result = await client.auth.signUp({
+          ...credentials,
+          options: { emailRedirectTo: window.location.origin + "/storage" },
+        });
         if (result.error) throw result.error;
         setNotice(
           "Database account created. Confirm its email if requested, then choose Sign in and connect.",
@@ -84,7 +100,15 @@ export function StorageSetup({ accountId }: { accountId: string }) {
       localStorage.setItem(storageKey(accountId), JSON.stringify(connection));
       window.location.assign("/app");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Storage connection failed.");
+      const message =
+        e instanceof Error ? e.message : "Storage connection failed.";
+      setError(
+        /email rate limit/i.test(message)
+          ? "Your database provider has temporarily limited confirmation emails. Check your inbox and spam for an earlier confirmation. Avoid repeated signup attempts; try again after the provider's limit resets."
+          : /invalid login credentials/i.test(message)
+            ? "The email or password was not accepted by your personal database. If this is your first visit, choose Create database account. Use that account's password, not your Supabase administrator password."
+            : message,
+      );
     } finally {
       client?.auth.stopAutoRefresh();
       setBusy(false);
@@ -116,8 +140,8 @@ export function StorageSetup({ accountId }: { accountId: string }) {
               Supabase Dashboard
             </a>
             , create a free project in your own organization, and keep its
-            database password private.
-            In Authentication URL settings, allow this website's /storage address for confirmation emails.
+            database password private. In Authentication URL settings, allow
+            this website's /storage address for confirmation emails.
           </li>
           <li>
             <strong>Install Continuum's tables.</strong> Download the schema
@@ -147,8 +171,9 @@ export function StorageSetup({ accountId }: { accountId: string }) {
             type="button"
             className="button secondary"
             onClick={downloadSchema}
+            disabled={schemaBusy}
           >
-            Download database schema
+            {schemaBusy ? "Preparing schema…" : "Download database schema"}
           </button>
         </div>
         <p className="small-text">
@@ -160,6 +185,12 @@ export function StorageSetup({ accountId }: { accountId: string }) {
       </section>
       <section className="app-section onboarding-step">
         <h2>Connect your project</h2>
+        <p className="small-text">
+          First time here? Choose <strong>Create database account</strong>{" "}
+          below. This email/password login is separate from your Continuum
+          account and your Supabase database administrator password. Never enter
+          a service-role key.
+        </p>
         {error ? <Notice error>{error}</Notice> : null}
         {notice ? <Notice>{notice}</Notice> : null}
         <form onSubmit={connect}>
