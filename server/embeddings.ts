@@ -1,3 +1,4 @@
+import { providerEndpoint } from "./providerEndpoint.ts";
 export interface EmbeddingProvider {
   model: string;
   dimensions: 384;
@@ -10,9 +11,7 @@ export function embeddingProvider(
 ): EmbeddingProvider | null {
   if (!env.EMBEDDING_URL || !env.EMBEDDING_MODEL || !env.EMBEDDING_API_KEY)
     return null;
-  const url = new URL(env.EMBEDDING_URL);
-  if (url.protocol !== "https:")
-    throw new Error("Embedding endpoint must use HTTPS");
+  const url = providerEndpoint(env.EMBEDDING_URL, "Embedding");
   const model = env.EMBEDDING_MODEL;
   return {
     model,
