@@ -5,8 +5,8 @@ import { normalizedConversation, contentHash, withoutAttachments, chatPath } fro
 
 let serial = Promise.resolve();
 
-function destinationKey(endpoint, project, url) {
-  return JSON.stringify([endpoint, project || "", url]);
+function destinationKey(endpoint, project, url, credential) {
+  return JSON.stringify([endpoint, project || "", url, credential]);
 }
 
 async function record(status) {
@@ -28,6 +28,9 @@ async function flush() {
     if (item.next > Date.now()) continue;
     // Endpoint must match what was set at capture time
     if (item.endpoint !== current.endpoint) continue;
+    // Never replay a previous account's transcript with a replacement token.
+    // Legacy unbound items require a fresh capture under the current account.
+    if (!item.credential || item.credential !== await contentHash({ token: current.token })) continue;
 
     try {
       // The toggle may have been switched off after this item was queued.
@@ -39,7 +42,7 @@ async function flush() {
       await save({
         queue: latest.queue.filter((q) => q.hash !== item.hash),
         sent: [...latest.sent, item.hash].slice(-200),
-        lastSent: Object.fromEntries(Object.entries({ ...latest.lastSent, [destinationKey(item.endpoint, item.project, item.conversation.metadata.url)]: item.hash }).slice(-200)),
+        lastSent: Object.fromEntries(Object.entries({ ...latest.lastSent, [destinationKey(item.endpoint, item.project, item.conversation.metadata.url, item.credential)]: item.hash }).slice(-200)),
       });
       const projectName = item.projectName ? ` → ${item.projectName}` : "";
       await record(`Saved to Continuum${projectName}. Review memories in Continuum.`);
@@ -123,7 +126,8 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
         return { error: `Content error: ${err.message}` };
       }
 
-      const destination = destinationKey(config.endpoint, config.project, conversation.metadata.url);
+      const credential = await contentHash({ token: config.token });
+      const destination = destinationKey(config.endpoint, config.project, conversation.metadata.url, credential);
       const hash = await contentHash({ ...conversation, destination });
 
       // Duplicate check — already sent
@@ -134,7 +138,7 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
       // Duplicate check — already queued
       if (!config.queue.some((q) => q.hash === hash)) {
         // A newer snapshot of the same chat supersedes any older queued one.
-        const queue = config.queue.filter((q) => destinationKey(q.endpoint, q.project, q.conversation?.metadata?.url) !== destination);
+        const queue = config.queue.filter((q) => destinationKey(q.endpoint, q.project, q.conversation?.metadata?.url, q.credential) !== destination);
         if (queue.length >= 20) {
           return { error: "Queue full. Check network and retry later." };
         }
@@ -143,6 +147,7 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
             ...queue,
             {
               hash,
+              credential,
               provider,
               conversation,
               endpoint: config.endpoint,
