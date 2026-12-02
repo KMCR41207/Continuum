@@ -409,3 +409,53 @@ test("captureFiles=false also strips attachments from items queued earlier", asy
   assert.ok(uploaded, "queued item uploaded");
   assert.ok(!JSON.stringify(uploaded.body).includes("attachments"));
 });
+
+test("queued transcripts cannot cross credentials on the same endpoint", async () => {
+  resetRequests();
+  state = baseState();
+  fetchShouldFail = true;
+  const message = capture("account-isolation");
+  await send(message);
+  const queued = structuredClone(state.queue);
+  assert.equal(queued.length, 1);
+  assert.ok(!JSON.stringify(queued).includes(state.token));
+  state = { ...state, token: "ctm_" + "b".repeat(64), queue: queued.map(q => ({ ...q, next: 0 })) };
+  fetchShouldFail = false;
+  resetRequests();
+  await send({ type: "flush" });
+  assert.equal(requests.length, 0, "old account transcript must not be replayed");
+  await send(message);
+  assert.equal(requests.length, 1, "new account can explicitly recapture the same chat");
+});
+
+test("duplicate prevention is credential-specific and survives service worker restart", async () => {
+  resetRequests();
+  state = baseState();
+  fetchShouldFail = false;
+  const message = capture("persisted-dedup");
+  await Promise.all([send(message), send(message)]);
+  assert.equal(requests.length, 1, "concurrent tabs must serialize duplicate snapshots");
+  // A new worker instance sees only persisted storage, with a fresh serial queue.
+  await import(`../../apps/browser-extension/src/background.js?restart=${Date.now()}`);
+  await send(message);
+  assert.equal(requests.length, 1);
+  state = { ...state, token: "ctm_" + "c".repeat(64) };
+  await send(message);
+  assert.equal(requests.length, 2, "new credential must not inherit prior account deduplication");
+});
+
+test("an HTTP success without a conversation ID does not discard the queued chat", async () => {
+  resetRequests();
+  state = baseState();
+  fetchShouldFail = false;
+  fetchResponse = {};
+  const result = await send(capture("unconfirmed-save"));
+  assert.match(result.error, /did not confirm/);
+  assert.equal(state.queue.length, 1);
+  assert.equal(state.sent.length, 0);
+  assert.deepEqual(state.lastSent || {}, {});
+  fetchResponse = { id: "confirmed-save", duplicate: false, proposals: 0 };
+  state.queue[0].next = 0;
+  await send({ type: "flush" });
+  assert.equal(state.queue.length, 0);
+});
