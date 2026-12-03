@@ -1,0 +1,28 @@
+import{readFile,writeFile}from'node:fs/promises';import{createDatabase}from'../../tests/unit/pgHarness.ts';
+const e=JSON.parse(await readFile('artifacts/hosted-schema-evidence.json','utf8'));const db=await createDatabase();
+const norm=(x:string)=>x.replace(/\s+/g,'').replaceAll('"','');
+try{
+ const tables=(await db.pg.query<any>("select c.relname,c.relrowsecurity,c.relforcerowsecurity from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind in ('r','p')")).rows;
+ const columns=(await db.pg.query<any>("select table_name,column_name,data_type,udt_name,is_nullable,column_default from information_schema.columns where table_schema='public'")).rows;
+ const funcs=(await db.pg.query<any>("select p.proname,pg_get_function_identity_arguments(p.oid) arguments,pg_get_functiondef(p.oid) definition,p.prosecdef,p.proconfig,p.proacl::text from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.prokind='f'")).rows;
+ const policies=(await db.pg.query<any>("select * from pg_policies where schemaname='public'")).rows;
+ const constraints=(await db.pg.query<any>("select c.relname table_name,k.conname object_name,pg_get_constraintdef(k.oid) definition from pg_constraint k join pg_class c on c.oid=k.conrelid join pg_namespace n on n.oid=c.relnamespace where n.nspname='public'")).rows;
+ const indexes=(await db.pg.query<any>("select tablename table_name,indexname object_name,indexdef definition from pg_indexes where schemaname='public'")).rows;
+ const triggers=(await db.pg.query<any>("select c.relname table_name,t.tgname object_name,pg_get_triggerdef(t.oid) definition from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and not t.tgisinternal")).rows;
+ const key=(x:any)=>`${x.table_name}.${x.object_name}`;
+ const diff=(expected:any[],actual:any[],getKey:(x:any)=>string,field='definition')=>({missing:expected.filter(x=>!actual.some(a=>getKey(a)===getKey(x))).map(getKey),extra:actual.filter(x=>!expected.some(a=>getKey(a)===getKey(x))).map(getKey),different:expected.filter(x=>{const a=actual.find(a=>getKey(a)===getKey(x));return a&&norm(String(a[field]))!==norm(String(x[field]));}).map(getKey)});
+ const report:any={tables:{missing:tables.filter(t=>!e.columns.some((c:any)=>c.table_name===t.relname)).map(t=>t.relname)},functions:diff(funcs,e.functions,x=>x.proname+'('+norm(x.arguments)+')'),constraints:diff(constraints,e.objects.filter((x:any)=>x.object_type==='constraint'),key),indexes:diff(indexes,e.objects.filter((x:any)=>x.object_type==='index'),key),triggers:diff(triggers,e.objects.filter((x:any)=>x.object_type==='trigger'),key),columns:{missing:columns.filter(x=>!e.columns.some((a:any)=>a.table_name===x.table_name&&a.column_name===x.column_name)).map(x=>x.table_name+'.'+x.column_name),different:[]},policies:diff(policies,e.policies,x=>(x.tablename||x.table_name)+'.'+x.policyname,'qual')};
+ for(const c of columns){const a=e.columns.find((a:any)=>a.table_name===c.table_name&&a.column_name===c.column_name);if(a)for(const f of ['data_type','udt_name','is_nullable','column_default'])if(norm(String(a[f]==='NULL'?null:a[f]))!==norm(String(c[f])))report.columns.different.push({column:c.table_name+'.'+c.column_name,field:f,hosted:a[f],repository:c[f]});}
+ const tableGrants=(await db.pg.query<any>("select table_name,grantee,privilege_type,is_grantable from information_schema.table_privileges where table_schema='public'")).rows;
+ const actualGrants=e.objects.filter((x:any)=>x.object_type==='grant').map((x:any)=>({table_name:x.table_name,grantee:x.object_name,privilege_type:x.definition.split(' | ')[0],is_grantable:x.definition.split(' | Grantable: ')[1]}));
+ const grantKey=(g:any)=>[g.table_name,g.grantee,g.privilege_type,g.is_grantable].join('.');
+ report.tableGrants=diff(tableGrants.filter((g:any)=>e.columns.some((c:any)=>c.table_name===g.table_name)&&g.privilege_type!=='MAINTAIN'),actualGrants,grantKey,'is_grantable');
+ const acl=(x:any)=>String(x).replace(/[{}\s]/g,'').split(',').sort().join(',');
+ report.functionGrantDifferences=funcs.filter((f:any)=>{const a=e.functions.find((a:any)=>a.proname===f.proname&&norm(a.arguments)===norm(f.arguments));return a&&acl(a.proacl)!==acl(f.proacl);}).map((f:any)=>f.proname);
+ report.rlsFlagDifferences=tables.filter((t:any)=>{const a=e.policies.find((x:any)=>x.table_name===t.relname);return a&&(String(t.relrowsecurity)!==a.rls_enabled||String(t.relforcerowsecurity)!==a.rls_forced);}).map((t:any)=>t.relname);
+ const roles=(x:any)=>(Array.isArray(x)?x.join(','):String(x)).replace(/[{}"\s]/g,'').split(',').sort().join(',');
+ const val=(x:any)=>norm(String(x==='NULL'?null:x));
+ report.policyFieldDifferences=policies.flatMap((p:any)=>{const a=e.policies.find((a:any)=>a.table_name===p.tablename&&a.policyname===p.policyname);return a?['permissive','cmd','qual','with_check','roles'].filter(f=>f==='roles'?roles(p[f])!==roles(a[f]):val(p[f])!==val(a[f])).map(f=>p.tablename+'.'+p.policyname+'.'+f):[];});
+ report.constraints.missing=report.constraints.missing.filter((x:string)=>!x.endsWith('_not_null'));report.policesNote='Null policy rows represent RLS-enabled deny-all tables, not extra policies';report.policies.extra=report.policies.extra.filter((x:string)=>!x.endsWith('.null'));
+ await writeFile('artifacts/hosted-comparison.json',JSON.stringify(report,null,2));await writeFile('artifacts/repository-catalog.json',JSON.stringify({tables,columns,funcs,policies,constraints,indexes,triggers,tableGrants},null,2));console.log(JSON.stringify(report,null,2));
+}finally{await db.pg.close();}
