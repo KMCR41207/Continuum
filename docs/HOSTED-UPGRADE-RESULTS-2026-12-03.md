@@ -1,5 +1,7 @@
 # Hosted v0.3.0 upgrade results — 3 December 2026
 
+> Real Codex update: login is confirmed outside the restricted sandbox. After restoring its configured loopback API and using normal automatic-review mode, an actual Codex CLI session retrieved revision 2, published revision 3 and verified persisted readback. Cursor control approval timed out; the two-IDE round trip and automatic hooks remain unverified. [Actual evidence and pending step](CODEX-LIVE-SYNC-2026-12-03.md).
+
 Target: `vqpgclsyyivozgmgoueg`. **Approved upgrade committed successfully.** This supersedes earlier reports that the hosted synchronization objects were absent or execution approval was pending. The owner explicitly authorized this exact candidate and retained the backup waiver. No recoverable backup was created.
 
 ## Transaction and verification

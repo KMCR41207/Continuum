@@ -1,5 +1,7 @@
 # Continuum — verified progress update
 
+> Real Codex update: login is confirmed outside the restricted sandbox. After restoring its configured loopback API and using normal automatic-review mode, an actual Codex CLI session retrieved revision 2, published revision 3 and verified persisted readback. Cursor control approval timed out; the two-IDE round trip and automatic hooks remain unverified. [Actual evidence and pending step](docs/CODEX-LIVE-SYNC-2026-12-03.md).
+
 > Hosted rollout update: the explicitly approved guarded upgrade committed successfully on vqpgclsyyivozgmgoueg. Post-migration RLS/ACL/RPC/revision checks passed and the schema cache was reloaded. All five connected MCP sync tools passed with persisted revisions 1 and 2, duplicate prevention and incremental readback. Actual Codex/Cursor IDE exchange remains unverified pending Codex login and live IDE testing. [Actual results and limits](docs/HOSTED-UPGRADE-RESULTS-2026-12-03.md). Earlier missing-schema/approval-pending statements below are historical.
 
 > Live MCP follow-up: authentication and permitted project listing pass; all five sync tools are now exposed, but live get_project_state failed without persistence acknowledgement. No npm checks were repeated. Exact SQL execution approval is pending; backup waiver remains accepted. See docs/ROLLOUT-OWNER-DECISION-2026-12-03.md.

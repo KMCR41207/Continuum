@@ -1,5 +1,7 @@
 # Cross-agent project synchronization
 
+> Real Codex update: login is confirmed outside the restricted sandbox. After restoring its configured loopback API and using normal automatic-review mode, an actual Codex CLI session retrieved revision 2, published revision 3 and verified persisted readback. Cursor control approval timed out; the two-IDE round trip and automatic hooks remain unverified. [Actual evidence and pending step](CODEX-LIVE-SYNC-2026-12-03.md).
+
 > Hosted rollout update: the explicitly approved guarded upgrade committed successfully on vqpgclsyyivozgmgoueg. Post-migration RLS/ACL/RPC/revision checks passed and the schema cache was reloaded. All five connected MCP sync tools passed with persisted revisions 1 and 2, duplicate prevention and incremental readback. Actual Codex/Cursor IDE exchange remains unverified pending Codex login and live IDE testing. [Actual results and limits](HOSTED-UPGRADE-RESULTS-2026-12-03.md). Earlier missing-schema/approval-pending statements below are historical.
 
 Rollout status: the engine is locally verified; the hosted synchronization RPC/tables are not available. See [release validation](RELEASE-VALIDATION-2026-12-03.md) before enabling integrations. Interactive IDE lifecycle verification is still pending.
