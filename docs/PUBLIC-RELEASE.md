@@ -1,5 +1,7 @@
 # Continuum runtime 0.3.0 — release candidate
 
+> Latest rollout follow-up, 3 December: hosted read-only effective-permission preflight completed; backup/restore and native concurrency remain blocked. Portable PostgreSQL 17.11 was downloaded, but Windows Application Control blocked pg_dump and pgvector is unavailable. ZIP routing is fixed locally (7 assertions, 2 archives checked); npm identity remains ENEEDAUTH. No hosted upgrade, push, publication or deployment. See [actual results and owner actions](RELEASE-ROLLOUT-FOLLOWUP-2026-12-03.md).
+
 Release gate: **not ready for publication or deployment**. See [3 December validation](RELEASE-VALIDATION-2026-12-03.md) for current hosted-schema gaps, inspected artifact hash, actual command results and required owner actions. This validation did not rebuild the existing artifact.
 
 Not published. Owner approval, npm scope ownership and a license decision are required before publishing `@kmcr41207/continuum`. Do not present the npm install command as available until publication succeeds.

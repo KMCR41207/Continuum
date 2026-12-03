@@ -1,5 +1,14 @@
 # Continuum — verified progress update
 
+> Latest rollout follow-up, 3 December: hosted read-only effective-permission preflight completed; backup/restore and native concurrency remain blocked. Portable PostgreSQL 17.11 was downloaded, but Windows Application Control blocked pg_dump and pgvector is unavailable. ZIP routing is fixed locally (7 assertions, 2 archives checked); npm identity remains ENEEDAUTH. No hosted upgrade, push, publication or deployment. See [actual results and owner actions](docs/RELEASE-ROLLOUT-FOLLOWUP-2026-12-03.md).
+
+## Hosted reconciliation follow-up — 3 December 2026
+
+Owner-approved read-only SQL metadata collection is complete for `vqpgclsyyivozgmgoueg`; this supersedes the earlier SQL-access blocker below. The owner SQL query confirms the migration ledger is absent (42P01). Existing 204 columns, constraints, triggers and RLS match the repository baseline; two sync tables, `projects.sync_revision` and three RPCs are missing. The only existing function-body mismatch is the device heartbeat connection predicate. The revised candidate includes API-role administrative and column REFERENCES privilege corrections; existing normal data access, RPC grants and RLS are preserved in local validation. Live inherited permissions still require the read-only preflight.
+
+A guarded minimal upgrade and rollback-only disposable dry run are prepared. **15 local reconciliation validation groups passed, 0 failed** using an export-aligned PGlite PostgreSQL 18 model. This is not a physical restore or independent concurrent PostgreSQL 17.11 test; those remain release gates. No hosted DDL, npm publication or deployment occurred. Exact SQL, evidence, tests, limits and recovery: [hosted reconciliation report](docs/HOSTED-RECONCILIATION-2026-12-03.md).
+
+
 ## Latest blocker-resolution follow-up — 3 December 2026
 
 ### v0.3.0 rollout validation — NOT READY TO RELEASE

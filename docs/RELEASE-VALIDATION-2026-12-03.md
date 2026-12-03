@@ -1,5 +1,9 @@
 # v0.3.0 release validation — 3 December 2026
 
+> Latest rollout follow-up, 3 December: hosted read-only effective-permission preflight completed; backup/restore and native concurrency remain blocked. Portable PostgreSQL 17.11 was downloaded, but Windows Application Control blocked pg_dump and pgvector is unavailable. ZIP routing is fixed locally (7 assertions, 2 archives checked); npm identity remains ENEEDAUTH. No hosted upgrade, push, publication or deployment. See [actual results and owner actions](RELEASE-ROLLOUT-FOLLOWUP-2026-12-03.md).
+
+> Database evidence update, 3 December 2026: owner exports and approved read-only supplemental SQL now establish the hosted baseline and absent ledger (42P01). A minimal candidate passes 15 local scenario groups. Independent PostgreSQL 17.11 concurrent validation and explicit hosted-DDL approval remain outstanding. See [the reconciliation report](HOSTED-RECONCILIATION-2026-12-03.md); it supersedes the earlier missing-export/SQL-access statements below. Publication and deployment remain blocked.
+
 Release decision: **NO GO for publication/deployment**. No engine/package rebuild, hosted DDL, npm publication or production deployment was performed in this validation pass.
 
 Reviewed local implementation committed as `5b54359` (synchronization and scoped CLI lifecycle) and `1d8b134` (distribution/setup preparation). Validation/preflight documentation is committed separately. These commits were not pushed: pushing main would trigger production deployment before the database gate is resolved. Existing unrelated untracked deployment notes/debug log were preserved and excluded.
