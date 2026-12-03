@@ -1,5 +1,7 @@
 # v0.3.0 backup and restoration gate
 
+> Owner decision superseding the earlier backup gate: the owner accepts proceeding without a recoverable backup; do not treat it as a recurring blocker. Native PostgreSQL concurrency remains unverified without further installation attempts. Revised guarded SQL passed 15 local groups and awaits its own explicit execution approval. [Exact candidate, hash and risks](ROLLOUT-OWNER-DECISION-2026-12-03.md).
+
 Target: `vqpgclsyyivozgmgoueg`. **Not executed.** The dashboard reports that its Free plan does not include backups. Do not upgrade the plan. The current machine has no PostgreSQL command-line tools, Docker or installed WSL, and no configured database connection credential was found. Schema CSVs and successful PGlite tests are not a recoverable backup.
 
 ## Owner setup

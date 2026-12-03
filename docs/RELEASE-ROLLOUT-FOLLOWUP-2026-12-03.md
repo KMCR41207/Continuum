@@ -1,5 +1,7 @@
 # v0.3.0 rollout follow-up — 3 December 2026
 
+> Owner decision superseding the earlier backup gate: the owner accepts proceeding without a recoverable backup; do not treat it as a recurring blocker. Native PostgreSQL concurrency remains unverified without further installation attempts. Revised guarded SQL passed 15 local groups and awaits its own explicit execution approval. [Exact candidate, hash and risks](ROLLOUT-OWNER-DECISION-2026-12-03.md).
+
 Decision: **blocked before hosted upgrade; not released**. The owner requested completion and meaningful incremental commits. No push was performed because main triggers deployment and separate deployment approval remains required.
 
 ## Completed in this follow-up
