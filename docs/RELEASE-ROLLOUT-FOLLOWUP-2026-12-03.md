@@ -1,5 +1,7 @@
 # v0.3.0 rollout follow-up — 3 December 2026
 
+> npm scope update: unpublished package is now @manicharan.reddy/continuum@0.3.0. Registry authentication confirmed manicharan.reddy. The distribution-only rebuild, clean-prefix install, CLI version/help/shim, stdio MCP initialization (24 tools), fixture readback and final-tarball publication dry run passed. No publication or deployment occurred; UNLICENSED still needs owner approval. [Artifact hash and test limits](NPM-SCOPE-VALIDATION-2026-12-03.md).
+
 > Owner decision superseding the earlier backup gate: the owner accepts proceeding without a recoverable backup; do not treat it as a recurring blocker. Native PostgreSQL concurrency remains unverified without further installation attempts. Revised guarded SQL passed 15 local groups and awaits its own explicit execution approval. [Exact candidate, hash and risks](ROLLOUT-OWNER-DECISION-2026-12-03.md).
 
 Decision: **blocked before hosted upgrade; not released**. The owner requested completion and meaningful incremental commits. No push was performed because main triggers deployment and separate deployment approval remains required.
@@ -53,4 +55,4 @@ Existing deployment addresses from the prior deployment record (not newly deploy
 - Frontend: https://continuum-omega-gold.vercel.app
 - Backend: https://continuum-api-zr3h.onrender.com
 
-No v0.3.0 npm publication URL can be reported as working. Intended package page after successful publication: https://www.npmjs.com/package/@kmcr41207/continuum. Public-user onboarding and real IDE-to-IDE synchronization remain unverified until the database gate is resolved.
+No v0.3.0 npm publication URL can be reported as working. Intended package page after successful publication: https://www.npmjs.com/package/@manicharan.reddy/continuum. Public-user onboarding and real IDE-to-IDE synchronization remain unverified until the database gate is resolved.

@@ -1,5 +1,7 @@
 # v0.3.0 release validation — 3 December 2026
 
+> npm scope update: unpublished package is now @manicharan.reddy/continuum@0.3.0. Registry authentication confirmed manicharan.reddy. The distribution-only rebuild, clean-prefix install, CLI version/help/shim, stdio MCP initialization (24 tools), fixture readback and final-tarball publication dry run passed. No publication or deployment occurred; UNLICENSED still needs owner approval. [Artifact hash and test limits](NPM-SCOPE-VALIDATION-2026-12-03.md).
+
 > Owner decision superseding the earlier backup gate: the owner accepts proceeding without a recoverable backup; do not treat it as a recurring blocker. Native PostgreSQL concurrency remains unverified without further installation attempts. Revised guarded SQL passed 15 local groups and awaits its own explicit execution approval. [Exact candidate, hash and risks](ROLLOUT-OWNER-DECISION-2026-12-03.md).
 
 > Latest rollout follow-up, 3 December: hosted read-only effective-permission preflight completed; backup/restore and native concurrency remain blocked. Portable PostgreSQL 17.11 was downloaded, but Windows Application Control blocked pg_dump and pgvector is unavailable. ZIP routing is fixed locally (7 assertions, 2 archives checked); npm identity remains ENEEDAUTH. No hosted upgrade, push, publication or deployment. See [actual results and owner actions](RELEASE-ROLLOUT-FOLLOWUP-2026-12-03.md).
@@ -30,7 +32,7 @@ Fresh all-migration installation and RLS are covered by the earlier local tests 
 
 ## Package and commands
 
-Existing tarball inspected: `@kmcr41207/continuum@0.3.0`, 28,063 bytes, 18 allowlisted files, SHA-256 `c46049a3bdf90e7200626e3c4d5fac4025fd4b2cc562c51a1570abb59bd1ac73`. No unexpected paths, credential filenames, recognized raw scoped tokens, privileged JWTs, private keys or developer paths were found. Pattern scanning is not proof against every secret format. The consumer dependency closure installed successfully without running install scripts; no missing runtime dependency was observed by previous CLI/MCP smoke checks.
+Earlier pre-scope-change tarball inspected (superseded; historical evidence only): version 0.3.0, 28,063 bytes, 18 allowlisted files, SHA-256 `c46049a3bdf90e7200626e3c4d5fac4025fd4b2cc562c51a1570abb59bd1ac73`. No unexpected paths, credential filenames, recognized raw scoped tokens, privileged JWTs, private keys or developer paths were found. Pattern scanning is not proof against every secret format. The consumer dependency closure installed successfully without running install scripts; no missing runtime dependency was observed by previous CLI/MCP smoke checks.
 
 This pass verified local-tarball installation into a disposable prefix, CLI help, same-version reinstallation and uninstall. The package directory was absent afterward; no global package or private user state was removed. This does **not** test a future-version upgrade. npm reported zero known vulnerabilities in the reinstall/removal output. Previous clean-prefix version/MCP construction and the 201-test regression remain earlier evidence, not newly repeated results.
 
@@ -47,6 +49,6 @@ Because the hosted synchronization RPC/tables are absent, real Codex-to-Cursor p
 Production extension download probes returned HTTP 200 with `text/html` and no ZIP signature for both versioned Chrome and Firefox URLs. These are SPA fallback responses, not working downloads. Local ZIPs remain staged; their deployment must be verified by content signature after authorized rollout. Public Tools Setup/schema behavior for v0.3.0 is not considered deployed/accepted. The repository retains current-migration schema generation and explicit temporary-only unsigned Firefox guidance.
 
 - Supply owner-run preflight/ledger/schema results for the chosen database and authorize only a reviewed migration candidate after clone validation.
-- Sign into npm locally, confirm ownership of `@kmcr41207`, choose/confirm the license and explicitly approve publication of the inspected final artifact. Keep npm credentials out of chat/repository.
+- Sign into npm locally, confirm ownership of `@manicharan.reddy`, choose/confirm the license and explicitly approve publication of the inspected final artifact. Keep npm credentials out of chat/repository.
 - After database compatibility is established, explicitly approve deployment of the reviewed release commit and run a disposable non-developer account through the real public flow.
 - Provide macOS/Linux environments for those platform gates. Install Claude Code if that client is required; obtain Mozilla signing for permanent Firefox distribution.
