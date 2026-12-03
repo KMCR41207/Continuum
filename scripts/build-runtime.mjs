@@ -1,0 +1,20 @@
+import {stripTypeScriptTypes} from 'node:module';
+import {readFile,writeFile,mkdir,copyFile} from 'node:fs/promises';
+import {resolve,relative,dirname,join} from 'node:path';
+const root=resolve('.'),out=resolve('artifacts/npm-runtime');const seen=new Set();
+async function compile(path){
+ path=resolve(path);if(seen.has(path))return;seen.add(path);
+ const source=await readFile(path,'utf8');
+ for(const match of source.matchAll(/(?:from\s*|import\s*\()\s*["'](\.[^"']+)["']/g)){
+  let dependency=resolve(dirname(path),match[1]);if(!dependency.endsWith('.ts'))dependency+='.ts';await compile(dependency);
+ }
+ const code=stripTypeScriptTypes(source,{mode:'transform'}).replace(/((?:from\s*|import\s*\()\s*["'])(\.[^"']+)(["'])/g,(_,a,b,c)=>a+(b.endsWith('.ts')?b.slice(0,-3)+'.js':b.endsWith('.js')?b:b+'.js')+c);
+ const target=join(out,relative(root,path).replace(/\.ts$/,'.js'));await mkdir(dirname(target),{recursive:true});await writeFile(target,code);
+}
+await compile('server/cli.ts');await compile('server/kiro-mcp.ts');
+await mkdir(join(out,'scripts'),{recursive:true});
+for(const file of ['project-sync-hook.mjs','setup-project-sync.mjs'])await writeFile(join(out,'scripts',file),(await readFile(join('scripts',file),'utf8')).replaceAll('server/cli.ts','server/cli.js'));
+const dependencies={};for(const k of ['@modelcontextprotocol/client','@modelcontextprotocol/server','zod'])dependencies[k]=JSON.parse(await readFile(join('node_modules',k,'package.json'),'utf8')).version;
+await writeFile(join(out,'package.json'),JSON.stringify({name:'@kmcr41207/continuum',version:'0.3.0',description:'Scoped Continuum CLI and MCP synchronization',type:'module',license:'UNLICENSED',bin:{continuum:'server/cli.js'},engines:{node:'>=22.16.0'},files:['server','src','scripts','README.md'],dependencies,publishConfig:{access:'public'},repository:{type:'git',url:'https://github.com/KMCR41207/Continuum.git'}},null,2));
+await copyFile('docs/PUBLIC-RELEASE.md',join(out,'README.md'));
+console.log(`Prepared ${seen.size} compiled modules. Not published.`);

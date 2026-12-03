@@ -1,4 +1,6 @@
 import type { LucideIcon } from "lucide-react";
+import {useState} from 'react';
+import {useRecords} from '../../lib/useRecords';
 import {
   ArrowRight,
   Cable,
@@ -47,15 +49,15 @@ const guides: ToolGuide[] = [
     ],
     steps: [
       {
-        title: "Build the extension",
+        title: "Download the extension",
         description:
-          "From the Continuum repository folder, generate the Chrome and Firefox packages.",
-        command: "npm run extension:build",
+          "Download and extract the versioned browser package linked above.",
+
       },
       {
         title: "Load it in your browser",
         description:
-          "In Chrome or Edge, open the extensions page, enable Developer mode, choose Load unpacked, and select apps/browser-extension/build/chrome.",
+          "In Chrome or Edge, open the extensions page, enable Developer mode, choose Load unpacked, and select the extracted Chrome extension folder.",
       },
       {
         title: "Create capture access",
@@ -94,7 +96,7 @@ const guides: ToolGuide[] = [
     time: "About 4 minutes",
     icon: ServerCog,
     requirements: [
-      "Node.js and this Continuum repository",
+      "Node.js 22.16+ and the published Continuum CLI",
       "An MCP-compatible IDE or agent",
       "A retrieval-enabled scoped credential",
     ],
@@ -108,21 +110,21 @@ const guides: ToolGuide[] = [
       {
         title: "Sign the local CLI in",
         description:
-          "Run the login command from the Continuum repository. A browser window opens so you can approve the scope and paste the newly issued token into the private local prompt.",
-        command: "node server/cli.ts login",
+          "After the npm release is published, install the CLI and run login. A browser window opens so you can approve the scope and paste the newly issued token into the private local prompt.",
+        command: "continuum login",
       },
       {
         title: "Register Continuum with your IDE",
         description:
           "Run the command for the client you use. Repeat it with cursor or claude when needed.",
         command:
-          "node server/cli.ts mcp on --agents codex\nnode server/cli.ts mcp on --agents cursor\nnode server/cli.ts mcp on --agents claude",
+          "continuum mcp on --agents codex\ncontinuum mcp on --agents cursor\ncontinuum mcp on --agents claude",
       },
       {
         title: "Restart and diagnose",
         description:
           "Restart the IDE so it loads the MCP server, then verify the saved token, connection, and permissions.",
-        command: "node server/cli.ts diagnose",
+        command: "continuum diagnose",
       },
       {
         title: "Use current conversation context",
@@ -192,6 +194,10 @@ const guides: ToolGuide[] = [
 const validToolIds = new Set<ToolId>(guides.map((guide) => guide.id));
 
 export function ToolsSetupPage() {
+  const projects=useRecords<{id:string;name:string}>('projects');
+  const [project,setProject]=useState('');
+  const [client,setClient]=useState('codex');
+  const selectedProject=projects.data.find(p=>p.id===project)||projects.data[0];
   const [params, setParams] = useSearchParams();
   const requested = params.get("tool") as ToolId | null;
   const selectedId =
@@ -217,6 +223,17 @@ export function ToolsSetupPage() {
       </div>
 
       <section className="tools-setup-layout" aria-label="Continuum tool setup">
+        <section className="app-section" style={{gridColumn:'1 / -1'}}>
+          <h2>Public CLI and IDE setup — release candidate</h2>
+          <p>The npm package is prepared but not published. These npm commands become available only after owner approval and publication. Node 22.16 or newer is required; no repository clone or private backend is needed for hosted project synchronization.</p>
+          <label>IDE<select value={client} onChange={e=>setClient(e.target.value)}>{['codex','claude','cursor','kiro'].map(x=><option key={x}>{x}</option>)}</select></label>
+          <label>Project<select value={selectedProject?.id||''} onChange={e=>setProject(e.target.value)}>{projects.data.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+          <pre>{`npm install -g @kmcr41207/continuum@0.3.0\n${personalStorageRequired?'continuum configure-storage --url <YOUR_PERSONAL_SUPABASE_URL> --key <YOUR_PUBLISHABLE_KEY>\n':''}continuum login\n${selectedProject?`continuum sync bind ${selectedProject.id}\n`:''}${client==='kiro'?'# Kiro MCP command: continuum mcp serve':`continuum mcp on --agents ${client}`}\ncontinuum setup-ide --approve${client==='kiro'?'':` --hooks ${client}`}\ncontinuum diagnose`}</pre>
+          <p>Approve configuration changes explicitly, then restart/trust the integration in your IDE. Claude Code must be installed. Kiro MCP registration remains manual; legacy Kiro hooks are unsupported. Personal users must select their own database before login and use a scoped token from it.</p>
+          <p><a href="/downloads/continuum-chrome-0.2.5.zip" download>Chrome/Edge extension 0.2.5</a> · <a href="/downloads/continuum-firefox-0.2.5.zip" download>Firefox developer extension 0.2.5</a></p>
+          <p>Extract the Chrome ZIP, enable Developer mode in Extensions, and Load unpacked. Unsigned Firefox packages support temporary developer installation only; permanent distribution needs Mozilla signing. Configure your own destination/token in Settings.</p>
+          <p>Update: <code>npm install -g @kmcr41207/continuum@latest</code>. Remove adapters with <code>continuum setup-ide --approve --remove</code>, remove MCP entries with <code>continuum mcp off</code>, log out, then <code>npm uninstall -g @kmcr41207/continuum</code>.</p>
+        </section>
         {personalStorageRequired ? <div className="notice" style={{ gridColumn: "1 / -1" }}>
           <strong>Your tools must use your personal database.</strong>
           <p>In extension Settings, choose the direct Supabase connection and use the URL and public key from My database setup. Create its capture token in this workspace. Do not use the shared Render API for personal storage.</p>
