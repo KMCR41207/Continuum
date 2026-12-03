@@ -1,5 +1,7 @@
 # Continuum — verified progress update
 
+> Live MCP follow-up: authentication and permitted project listing pass; all five sync tools are now exposed, but live get_project_state failed without persistence acknowledgement. No npm checks were repeated. Exact SQL execution approval is pending; backup waiver remains accepted. See docs/ROLLOUT-OWNER-DECISION-2026-12-03.md.
+
 > npm scope update: unpublished package is now @manicharan.reddy/continuum@0.3.0. Registry authentication confirmed manicharan.reddy. The distribution-only rebuild, clean-prefix install, CLI version/help/shim, stdio MCP initialization (24 tools), fixture readback and final-tarball publication dry run passed. No publication or deployment occurred; UNLICENSED still needs owner approval. [Artifact hash and test limits](docs/NPM-SCOPE-VALIDATION-2026-12-03.md).
 
 > Owner decision superseding the earlier backup gate: the owner accepts proceeding without a recoverable backup; do not treat it as a recurring blocker. Native PostgreSQL concurrency remains unverified without further installation attempts. Revised guarded SQL passed 15 local groups and awaits its own explicit execution approval. [Exact candidate, hash and risks](docs/ROLLOUT-OWNER-DECISION-2026-12-03.md).

@@ -26,3 +26,11 @@ Actual validation after adding pre-commit checks: **15 local scenario groups pas
 Hosted execution remains pending **explicit approval for this exact candidate**, as requested by the owner. The backup waiver alone does not approve migration, deployment or npm publication. After migration approval, run the complete transaction once, stop on errors, run read-only post-migration checks, then verify scoped authenticated persistence and the real IDE exchange. Do not mark synchronization complete based on structural checks or health endpoints.
 
 Other release gates remain: actual IDE lifecycle/public-account acceptance, npm authentication/scope/license/credential rotation, separate deployment approval and separate npm publication approval. Existing completed local commits remain unpushed because main triggers deployment.
+
+## Live MCP priority check after npm scope validation
+
+No npm authentication, distribution, installation or publication dry-run checks were repeated. Read-only checks through the currently connected Continuum MCP succeeded for test_connection and list_projects. The loaded MCP tool inventory now includes all five synchronization tools; earlier reports that the loaded inventory lacked them are superseded. The credential identifies its provider as claude, so this must not be reported as two independently running Codex and Cursor sessions.
+
+A live get_project_state request for the permitted Continuum project returned isError with “Project synchronization failed; no persistence acknowledged.” The tool suppresses the underlying error; this alone does not identify its cause or prove current schema state. No progress publication or hosted write was attempted. Existing hosted preflight evidence still identifies the missing prerequisites. The exact candidate bytes were rehashed and remain 9e28985d676a0677b8f70b715c1133c5e55c8ac799c2f474d9f8c7fe8d4a39d4.
+
+Explicit approval of this candidate remains pending. The owner's backup waiver is retained and is not a blocker. No npm publication, database migration, push or deployment occurred in this priority check. Real Codex/Cursor exchange, automatic context/hooks, public onboarding and production synchronization remain unverified.
