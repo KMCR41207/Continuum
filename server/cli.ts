@@ -19,6 +19,7 @@ import { captureCodingSession, type SessionProvider } from "./sessionCapture.ts"
 import { findProjectConfig, isExcluded, type ProjectConfig } from "./projectConfig.ts";
 import { conversationSchema, type ConversationInput } from "../src/lib/memory.ts";
 import { parseExport } from "../src/lib/importParsers.ts";
+import { projectSync } from "./projectSync.ts";
 
 export const CLI_PATH = fileURLToPath(import.meta.url);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -41,7 +42,7 @@ export type CliContext = {
 };
 
 // ── local state (~/.continuum) ───────────────────────────────────────────────
-export type LocalConfig = { api_url?: string; app_url?: string };
+export type LocalConfig = { api_url?: string; app_url?: string; supabase_url?:string; supabase_key?:string };
 export const statePaths = (home: string) => ({
   dir: join(home, ".continuum"),
   token: join(home, ".continuum", "token"),
@@ -68,9 +69,10 @@ export async function gatewayEnv(home: string, env: NodeJS.ProcessEnv, token?: s
   const config = await readLocalConfig(home);
   const resolved = token ?? (await readToken(home, env));
   const merged: NodeJS.ProcessEnv = { ...env };
+  if(config.supabase_url && !env.CONTINUUM_API_URL && !env.CONTINUUM_SUPABASE_URL){merged.CONTINUUM_SUPABASE_URL=config.supabase_url;merged.CONTINUUM_SUPABASE_KEY=config.supabase_key;}
   if (resolved) merged.CONTINUUM_TOKEN = resolved;
   if (!merged.CONTINUUM_API_URL && !merged.CONTINUUM_SUPABASE_URL)
-    merged.CONTINUUM_API_URL = config.api_url || "http://127.0.0.1:3101";
+    merged.CONTINUUM_API_URL = config.api_url || "https://continuum-api-zr3h.onrender.com";
   return merged;
 }
 
@@ -258,7 +260,11 @@ Usage: continuum <command> [options]   (add --json for machine-readable output)
   mcp off [--agents …]         Remove Continuum from agent MCP config files
   mcp serve                    Run the MCP server on stdio (used by agents)
                                Requires CONTINUUM_TOKEN or \`continuum login\`
+  --version                    Show runtime version (offline)
+  configure-storage --url URL --key PUBLIC_KEY  Select personal storage
+  setup-ide --approve [--hooks codex,cursor]  Install project adapters
   projects                     List projects this token can access
+  sync bind|start|pull|state|publish|end|flush|evidence  Versioned project synchronization
   link list | create [private|approval|public] | join <code>
        | post <link> <message> | read <link> [since] | close <link>
   export <new-file.json>       Export approved memories
@@ -270,7 +276,7 @@ Token: CONTINUUM_TOKEN or ~/.continuum/token. API: CONTINUUM_API_URL or
 ~/.continuum/config.json (default http://127.0.0.1:3101).`;
 
 /** Commands that run without a stored token or device. */
-const LOCAL_COMMANDS = new Set(["help", "--help", "-h", "login", "logout", "mcp", "diagnose", "diagnostics"]);
+const LOCAL_COMMANDS = new Set(["--version", "configure-storage", "setup-ide", "sync", "help", "--help", "-h", "login", "logout", "mcp", "diagnose", "diagnostics"]);
 
 export async function runCommand(argv: string[], context: AgentCall | Partial<CliContext>): Promise<unknown> {
   const ctx = toContext(context);
@@ -278,6 +284,25 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
   const command = args.shift();
   const { call } = ctx;
   switch (command) {
+    case '--version':return {version:JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8')).version};
+    case 'configure-storage': {
+      const url=takeOption(args,'--url');const key=takeOption(args,'--key');
+      if(!url||!key)throw Error('Use configure-storage --url <Supabase URL> --key <publishable key>');
+      createGateway({CONTINUUM_SUPABASE_URL:url,CONTINUUM_SUPABASE_KEY:key,CONTINUUM_TOKEN:'configuration-validation'});
+      const config=await readLocalConfig(ctx.home);delete config.api_url;config.supabase_url=url;config.supabase_key=key;
+      await writePrivate(statePaths(ctx.home).config,JSON.stringify(config));
+      await rm(statePaths(ctx.home).token,{force:true});await rm(statePaths(ctx.home).device,{force:true});
+      return {configured:true,login_required:true};
+    }
+    case 'setup-ide': {
+      if(!takeFlag(args,'--approve'))throw Error('Review setup, then pass --approve to allow project instruction/hook changes.');
+      const hooks=takeOption(args,'--hooks');const remove=takeFlag(args,'--remove');
+      const script=fileURLToPath(new URL('../scripts/setup-project-sync.mjs',import.meta.url));
+      const result=await ctx.exec(process.execPath,[script,`--root=${ctx.cwd}`,...(hooks?[`--hooks=${hooks}`]:[]),...(remove?['--remove']:[])]);
+      if(result.code!==0)throw Error('IDE setup failed; check installed versions and configuration.');
+      return {configured:true,details:result.stdout};
+    }
+    case "sync": return projectSync(args, ctx);
     case undefined:
     case "help":
     case "--help":
@@ -427,10 +452,10 @@ async function login(args: string[], ctx: CliContext) {
   const conversationId = takeOption(args, "--conversation");
   if (conversationId && !UUID.test(conversationId)) throw new Error("Use the conversation ID from Chat Links.");
   let token = takeOption(args, "--token") || "";
-  if (api) config.api_url = new URL(api).toString().replace(/\/$/, "");
+  if (api) {config.api_url = new URL(api).toString().replace(/\/$/, "");delete config.supabase_url;delete config.supabase_key;}
   if (app) config.app_url = new URL(app).toString().replace(/\/$/, "");
   if (!token) {
-    const url = new URL("/app/connections", config.app_url || ctx.env.CONTINUUM_APP_URL || "http://127.0.0.1:5173");
+    const url = new URL("/app/connections", config.app_url || ctx.env.CONTINUUM_APP_URL || "https://continuum-omega-gold.vercel.app");
     if (conversationId) url.searchParams.set("ide_chat", conversationId);
     const opened = await ctx.openUrl(url.href).catch(() => false);
     ctx.log(opened ? `Opened ${url}` : `Open this page to create a token: ${url}`);

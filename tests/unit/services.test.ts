@@ -6,6 +6,19 @@ import { isPrivilegedKey } from "../../src/lib/publicKey";
 import { createGateway } from "../../server/gateway";
 import { workerTick } from "../../server/worker";
 
+it('project synchronization targets only the explicitly configured personal Supabase RPC',async()=>{
+ const original=globalThis.fetch;const urls:string[]=[];
+ globalThis.fetch=async(input,options)=>{urls.push(String(input));expect(JSON.parse(String(options?.body)).p_operation).toBe('get_project_state');return new Response(JSON.stringify({project_id:'fixture',revision:0,updates:[]}));};
+ try{
+  const call=createGateway({CONTINUUM_SUPABASE_URL:'https://personal-fixture.supabase.co',CONTINUUM_SUPABASE_KEY:'sb_publishable_fixture',CONTINUUM_TOKEN:'ctm_'+'a'.repeat(64)});
+  await call('get_project_state',{project_id:'fixture'});
+  expect(urls).toEqual(['https://personal-fixture.supabase.co/rest/v1/rpc/agent_project_request']);
+  globalThis.fetch=async()=>{throw Error('offline');};
+  await expect(call('get_project_state',{})).rejects.toThrow(/unavailable/);
+  expect(urls).toHaveLength(1);
+ }finally{globalThis.fetch=original;}
+});
+
 it("worker sends extracted evidence to the completion RPC", async () => {
   const calls: { name: string; args: Record<string, unknown> }[] = [];
   const conversation = { title: "Test", platform: "claude", messages: [{ role: "user" as const, content: "I prefer concise explanations." }] };
@@ -29,6 +42,7 @@ it("routes every agent operation to its PostgreSQL entry point and maps error co
   expect(agentRpc("get_handoffs")).toBe("get_agent_handoffs");
   expect(agentRpc("post_to_link")).toBe("agent_link_request");
   expect(agentRpc("register_device")).toBe("agent_workspace_request");
+  expect(agentRpc("publish_progress")).toBe("agent_project_request");
   expect(agentRpc("drop_everything")).toBeNull();
   expect([401, 403, 409, 429, 400].map((s, i) => agentErrorStatus(["unauthorized", "forbidden", "link_unavailable", "rate_limited", "invalid_request"][i]))).toEqual([401, 403, 409, 429, 400]);
 });

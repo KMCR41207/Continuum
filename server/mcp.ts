@@ -5,10 +5,12 @@ import { createGateway, type AgentCall } from "./gateway.ts";
 import { pathToFileURL } from "node:url";
 import { attachmentList } from "../src/lib/memory.ts";
 import { registerConversationTool } from "./conversationTool.ts";
+import {registerProjectTools} from './projectTools.ts';
 
 export function createMemoryServer(call: AgentCall) {
   const server = new McpServer({ name: "continuum-memory", version: "0.2.0" });
   registerConversationTool(server, call);
+  registerProjectTools(server,call);
   const project_id = z.uuid().optional();
   const page = {
     project_id,
@@ -164,6 +166,7 @@ export function createMemoryServer(call: AgentCall) {
         inputSchema: z.object(tool.schema),
         annotations: {
           readOnlyHint: ![
+            "start_session", "publish_progress", "end_session",
             "save_memory",
             "update_memory",
             "save_project_note",

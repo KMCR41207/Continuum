@@ -69,9 +69,10 @@ export function findProjectConfig(cwd: string): FoundConfig | null {
   // Walk up the directory tree
   for (let i = 0; i < 50; i++) {
     const filePath = join(dir, "CONTINUUM.md");
-    if (existsSync(filePath)) {
+    const localPath=join(dir,"CONTINUUM.local.md");
+    if (existsSync(filePath)||existsSync(localPath)) {
       try {
-        const content = readFileSync(filePath, "utf8");
+        const content = (existsSync(filePath)?readFileSync(filePath, "utf8"):"")+"\n"+(existsSync(localPath)?readFileSync(localPath,"utf8"):"");
         return { dir, config: parseConfig(content) };
       } catch {
         // Can't read — skip

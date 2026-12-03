@@ -3,6 +3,22 @@ import { test, expect, type Page } from "@playwright/test";
 const w = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   u = "11111111-1111-4111-8111-111111111111",
   p = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+test('project synchronization shows acknowledged history, conflict and storage errors',async({page})=>{
+ await fixture(page);let reads=0;let fail=false;
+ await page.route('**/rest/v1/project_updates**',async route=>{
+  reads++;const url=new URL(route.request().url());
+  expect(url.searchParams.get('projects.workspace_id')).toBe(`eq.${w}`);
+  expect(url.searchParams.get('project_id')).toBe(`eq.${p}`);
+  await route.fulfill({status:fail?404:200,contentType:'application/json',body:JSON.stringify(fail?{message:'missing migration'}:[{id:'checkpoint',project_id:p,connection_id:'scoped-agent',revision:2,created_at:new Date().toISOString(),conflict:true,payload:{summary:'Validation added',pending:['Reviewer approval'],blockers:[]}}])});
+ });
+ await page.goto(`/app/projects?open=${p}`);
+ await expect(page.getByText('Validation added',{exact:true})).toBeVisible();
+ await expect(page.getByText(/Concurrent update: review required/)).toBeVisible();
+ await expect(page.getByRole('button',{name:'Copy IDE connection prompt'})).toBeEnabled();
+ await expect(page.getByRole('link',{name:'Permanent project link'})).toHaveAttribute('href',`/app/projects?open=${p}`);
+ fail=true;await page.getByRole('button',{name:'Check latest updates'}).click();
+ await expect(page.getByText(/Project synchronization unavailable/)).toBeVisible();expect(reads).toBeGreaterThan(1);
+});
 async function fixture(page: Page) {
   const now = new Date().toISOString(),
     expires = Math.floor(Date.now() / 1000) + 3600;

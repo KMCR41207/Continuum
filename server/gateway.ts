@@ -15,6 +15,7 @@ export const linkOperations = ["create_link", "join_link", "post_to_link", "read
 export const workspaceOperations = ["workspace_status", "list_connections", "register_device", "device_heartbeat"] as const;
 
 export function agentRpc(operation: string): string | null {
+  if (["get_project_state","get_project_updates","start_session","publish_progress","end_session"].includes(operation)) return "agent_project_request";
   if (operation === "get_handoffs") return "get_agent_handoffs";
   if ((linkOperations as readonly string[]).includes(operation)) return "agent_link_request";
   if ((workspaceOperations as readonly string[]).includes(operation)) return "agent_workspace_request";
@@ -44,6 +45,7 @@ export class AgentError extends Error {
 
 /** Uses the publishable key, never service-role access. PostgreSQL checks the scoped token. */
 export function createGateway(env: NodeJS.ProcessEnv = process.env): AgentCall {
+  const requestTimeout = env.CONTINUUM_SYNC_HOOK_ACTIVE === "1" ? 5000 : 30000;
   if (env.CONTINUUM_API_URL) {
     const endpoint = new URL(env.CONTINUUM_API_URL);
     if (
@@ -71,7 +73,7 @@ export function createGateway(env: NodeJS.ProcessEnv = process.env): AgentCall {
             "Content-Type": "application/json",
           },
           body: JSON.stringify(args),
-          signal: AbortSignal.timeout(30000),
+          signal: AbortSignal.timeout(requestTimeout),
         },
       );
       const result = await response.json().catch(() => null);
@@ -122,7 +124,7 @@ export function createGateway(env: NodeJS.ProcessEnv = process.env): AgentCall {
           "Content-Type": "application/json",
         },
         body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(20000),
+        signal: AbortSignal.timeout(Math.min(requestTimeout,20000)),
       });
     } catch {
       throw new Error(
@@ -145,7 +147,7 @@ export function createGateway(env: NodeJS.ProcessEnv = process.env): AgentCall {
         p_token: token,
         p_project: args.project_id || null,
       });
-    if (rpc === "agent_link_request" || rpc === "agent_workspace_request")
+    if (rpc === "agent_project_request" || rpc === "agent_link_request" || rpc === "agent_workspace_request")
       return send(rpc, {
         p_token: token,
         p_operation: operation,

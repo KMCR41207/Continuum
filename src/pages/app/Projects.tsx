@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import {ProjectProgress} from '../../components/ProjectProgress';
 import { Plus, ArrowUpRight, FolderKanban } from "lucide-react";
 import { useWorkspace } from "../../components/AppLayout";
 import { Empty, Notice, Modal } from "../../components/ui";
@@ -45,7 +46,7 @@ export function Projects() {
   const [selected, setSelected] = useState<Project | "new" | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [graphProject, setGraphProject] = useState("");
+  const [graphProject, setGraphProject] = useState(new URLSearchParams(window.location.search).get('open')||"");
   const focusedProject =
     records.data.find((p) => p.id === graphProject) || records.data[0];
   const graphNodes: RelationshipNode[] = focusedProject
@@ -202,6 +203,7 @@ export function Projects() {
             edges={graphEdges}
             caption="Authorized loaded records. Up to four memories, sources, credentials and three handoffs are shown for this project; use project details for all loaded records."
           />
+          <ProjectProgress projectId={focusedProject.id}/>
         </>
       )}
       {records.loading ? (

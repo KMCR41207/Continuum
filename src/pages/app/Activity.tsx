@@ -1,4 +1,5 @@
 import { useState } from "react";
+import {ProjectProgress} from '../../components/ProjectProgress';
 import { useWorkspace } from "../../components/AppLayout";
 import { useRpc } from "../../lib/product";
 import { Notice } from "../../components/ui";
@@ -126,6 +127,7 @@ export function ActivityPage() {
       </div>
 
       {r.error && <Notice error>{r.error}</Notice>}
+      {!selfHosted&&<ProjectProgress/>}
       {invalidData && <Notice error>Activity data is unavailable: the server returned an unexpected response.</Notice>}
       {r.loading && <p role="status">Loading activity…</p>}
 

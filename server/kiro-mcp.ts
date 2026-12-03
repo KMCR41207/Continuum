@@ -21,6 +21,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
 import { createGateway } from "./gateway.ts";
 import { registerConversationTool } from "./conversationTool.ts";
+import {registerProjectTools} from './projectTools.ts';
 import { pathToFileURL } from "node:url";
 
 const messageSchema = z.object({
@@ -41,6 +42,7 @@ export function createKiroServer(
 ) {
   const server = new McpServer({ name: "continuum-kiro", version: "0.1.0" });
   registerConversationTool(server, call);
+  registerProjectTools(server,call);
 
   // ── capture_kiro_conversation ─────────────────────────────────────────────
   server.registerTool(
