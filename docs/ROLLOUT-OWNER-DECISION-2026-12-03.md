@@ -1,5 +1,7 @@
 # Owner rollout decision — 3 December 2026
 
+> Hosted rollout update: the explicitly approved guarded upgrade committed successfully on vqpgclsyyivozgmgoueg. Post-migration RLS/ACL/RPC/revision checks passed and the schema cache was reloaded. All five connected MCP sync tools passed with persisted revisions 1 and 2, duplicate prevention and incremental readback. Actual Codex/Cursor IDE exchange remains unverified pending Codex login and live IDE testing. [Actual results and limits](HOSTED-UPGRADE-RESULTS-2026-12-03.md). Earlier missing-schema/approval-pending statements below are historical.
+
 The owner explicitly waived the recoverable database backup requirement for this rollout and accepted the recovery risk. Do not buy Supabase Pro. A verified backup/restore is **not a recurring release blocker** for this decision. No recoverable backup has been created; the CSV metadata exports cannot recover deleted/changed customer data. A failed transaction can roll back before commit, but this does not provide post-commit recovery of later writes.
 
 Native independent-connection PostgreSQL 17.11 concurrency validation remains unverified. The existing portable pg_dump was blocked by Windows Application Control, pgvector/build tools are absent, and no Docker/psql environment is currently available on PATH. No installation retry or security-policy bypass occurred in this follow-up. Per the owner's instruction, report this limitation without repeatedly attempting installation. PGlite queued-execution tests must not be described as native concurrent sessions.
