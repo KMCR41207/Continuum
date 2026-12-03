@@ -6,11 +6,11 @@
 
 Release gate: **not ready for publication or deployment**. See [3 December validation](RELEASE-VALIDATION-2026-12-03.md) for current hosted-schema gaps, inspected artifact hash, actual command results and required owner actions. This validation did not rebuild the existing artifact.
 
-Not published. Owner approval, npm scope ownership and a license decision are required before publishing `@kmcr41207/continuum`. Do not present the npm install command as available until publication succeeds.
+Not published. Owner approval, npm scope ownership and a license decision are required before publishing `@manicharan.reddy/continuum`. Do not present the npm install command as available until publication succeeds.
 
 After approval/publication:
 ```
-npm install -g @kmcr41207/continuum@0.3.0
+npm install -g @manicharan.reddy/continuum@0.3.0
 continuum configure-storage --url <YOUR_SUPABASE_URL> --key <YOUR_PUBLISHABLE_KEY>
 continuum login
 continuum sync bind <YOUR_PROJECT_UUID>
@@ -25,7 +25,7 @@ Use the project URL/public key from your selected personal database; never use a
 
 MCP changes use the existing CLI configuration merger and preserve unrelated entries. `setup-ide` changes project instructions/hooks only with `--approve`; MCP configuration requires the separate explicit `mcp on` command. Claude Code must be installed. Kiro uses the full runtime entry `continuum mcp serve` through its MCP settings; automatic Kiro MCP configuration remains unsupported. Its steering instructions are generated; legacy hooks are not guessed. Restart/trust integrations in each IDE. No claim of universal automatic publication is made.
 
-Update: `npm install -g @kmcr41207/continuum@latest`, then rerun `continuum mcp on --agents codex,cursor,claude` to refresh absolute runtime locations. Remove project adapters with `continuum setup-ide --approve --remove --hooks codex,cursor`, remove MCP entries with `continuum mcp off --agents codex,cursor,claude`, log out using `continuum logout`, then `npm uninstall -g @kmcr41207/continuum`. Private pending queues are retained for recovery; inspect them before deleting private state.
+Update: `npm install -g @manicharan.reddy/continuum@latest`, then rerun `continuum mcp on --agents codex,cursor,claude` to refresh absolute runtime locations. Remove project adapters with `continuum setup-ide --approve --remove --hooks codex,cursor`, remove MCP entries with `continuum mcp off --agents codex,cursor,claude`, log out using `continuum logout`, then `npm uninstall -g @manicharan.reddy/continuum`. Private pending queues are retained for recovery; inspect them before deleting private state.
 
 ## Owner release procedure
 
