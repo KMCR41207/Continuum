@@ -1,0 +1,23 @@
+import {it,expect} from "vitest";
+import {mkdtemp,mkdir,readFile,writeFile,rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join,resolve} from "node:path";
+import {execFileSync} from "node:child_process";
+
+it("Cursor conversation and session events resolve to the same private queue label",async()=>{
+ const root=await mkdtemp(join(tmpdir(),"continuum-hook-identity-"));
+ try {
+  await mkdir(join(root,"scripts"));await mkdir(join(root,"server"));
+  await writeFile(join(root,"scripts/hook.mjs"),await readFile(resolve("scripts/project-sync-hook.mjs")));
+  await writeFile(join(root,"server/cli.ts"),"console.log(JSON.stringify({argv:process.argv.slice(2)}));");
+  const run=(payload:object)=>JSON.parse(execFileSync(process.execPath,[join(root,"scripts/hook.mjs"),"cursor","SessionStart"],{input:JSON.stringify(payload),encoding:"utf8",windowsHide:true})).additional_context;
+  expect(run({session_id:"same-session"})).toBe(run({conversation_id:"same-session"}));
+  expect(run({session_id:"same-session"})).not.toBe(run({conversation_id:"different-session"}));
+  const event=(name:string)=>JSON.parse(execFileSync(process.execPath,[join(root,"scripts/hook.mjs"),"cursor",name],{input:'{}',encoding:"utf8",windowsHide:true}));
+  expect(event("UserPromptSubmit")).toEqual({continue:true});
+  expect(event("flush")).toEqual({});
+ } finally {
+  expect(root.startsWith(join(tmpdir(),"continuum-hook-identity-"))).toBe(true);
+  await rm(root,{recursive:true,force:true});
+ }
+});

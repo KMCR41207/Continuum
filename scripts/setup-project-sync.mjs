@@ -91,6 +91,11 @@ for (const agent of hookAgents) {
   )
     throw Error(`Invalid existing config: ${file}`);
   config.hooks ??= {};
+  if (agent === "cursor") {
+    if (config.version !== undefined && config.version !== 1)
+      throw Error("Unsupported existing Cursor hook schema; preserved unchanged.");
+    config.version = 1;
+  }
   const events =
     agent === "cursor"
       ? ["sessionStart", "beforeSubmitPrompt", "stop", "sessionEnd"]

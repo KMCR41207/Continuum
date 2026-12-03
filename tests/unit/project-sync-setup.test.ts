@@ -1,5 +1,5 @@
 import { it, expect } from "vitest";
-import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
+import { mkdtemp, writeFile, readFile, rm, mkdir, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -34,4 +34,29 @@ it("opt-in adapters preserve existing instructions and remain repeatable and rem
     expect(root.startsWith(join(tmpdir(), "continuum-adapters-"))).toBe(true);
     await rm(root, { recursive: true, force: true });
   }
+});
+
+it("Cursor hook setup includes schema version and preserves unrelated handlers",async()=>{
+ const root=await mkdtemp(join(tmpdir(),"continuum-cursor-schema-"));
+ try {
+  await mkdir(join(root,"bin"));await mkdir(join(root,".cursor"));
+  const binary=join(root,"bin",process.platform==="win32"?"cursor.cmd":"cursor");
+  await writeFile(binary,process.platform==="win32"?"@echo 3.32.25\r\n":"#!/bin/sh\nprintf '3.32.25\\n'\n");
+  if(process.platform!=="win32")await chmod(binary,0o700);
+  const file=join(root,".cursor/hooks.json");
+  await writeFile(file,JSON.stringify({hooks:{stop:[{command:"existing-owner-command"}]}}));
+  const run=()=>execFileSync(process.execPath,[resolve("scripts/setup-project-sync.mjs"),`--root=${root}`,"--hooks=cursor"],{windowsHide:true,env:{...process.env,PATH:join(root,"bin")+(process.platform==="win32"?";":":")+process.env.PATH}});
+  run();run();
+  const config=JSON.parse(await readFile(file,"utf8"));
+  expect(config.version).toBe(1);
+  expect(config.hooks.stop).toHaveLength(2);
+  expect(config.hooks.stop[0].command).toBe("existing-owner-command");
+  expect(config.hooks.sessionStart).toHaveLength(1);
+  await writeFile(file,JSON.stringify({...config,version:99}));
+  expect(run).toThrow();
+  expect(JSON.parse(await readFile(file,"utf8")).version).toBe(99);
+ } finally {
+  expect(root.startsWith(join(tmpdir(),"continuum-cursor-schema-"))).toBe(true);
+  await rm(root,{recursive:true,force:true});
+ }
 });

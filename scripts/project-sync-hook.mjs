@@ -33,7 +33,7 @@ if (!process.env.CONTINUUM_SYNC_HOOK_ACTIVE) {
   let id;
   try {
     const payload = JSON.parse(input);
-    id = payload.session_id || payload.sessionId;
+    id = payload.session_id || payload.sessionId || payload.conversation_id;
   } catch {}
   const label =
     typeof id === "string"
@@ -78,6 +78,10 @@ if (!process.env.CONTINUUM_SYNC_HOOK_ACTIVE) {
             },
       ),
     );
+  } else if (agent === "cursor" && event !== "SessionStart") {
+    // Cursor only accepts context injection at sessionStart. Prompt hooks must
+    // explicitly allow submission; stop/end hooks must not request continuation.
+    process.stdout.write(JSON.stringify(event === "UserPromptSubmit" ? {continue:true} : {}));
   } else
     process.stdout.write(
       JSON.stringify({

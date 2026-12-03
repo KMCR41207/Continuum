@@ -62,3 +62,34 @@ it("offline checkpoints retain their idempotency key and are isolated by credent
     await rm(root, { recursive: true, force: true });
   }
 });
+
+it("lifecycle reads recover one offline checkpoint without changing its retry key", async () => {
+  const root = await mkdtemp(join(tmpdir(), "continuum-hook-recovery-"));
+  try {
+    const project = "11111111-1111-4111-8111-111111111111";
+    await writeFile(join(root, "CONTINUUM.md"), `project: ${project}`);
+    await writeFile(join(root, "report.json"), JSON.stringify({summary:"Offline authored work"}));
+    let online = false;
+    const attempts: any[] = [];
+    const ctx = {cwd:root, home:root, env:{CONTINUUM_TOKEN:"ctm_"+"a".repeat(64), CONTINUUM_API_URL:"http://127.0.0.1:3101"}, call:async(op:string,args:any)=>{
+      if(op === "publish_progress") {
+        attempts.push(args);
+        if(!online) throw Error("offline");
+        return {persisted:true,id:project,revision:1};
+      }
+      if(op === "get_project_updates") return {updates:[],next_revision:1};
+      return {persisted:true,status:"active"};
+    }} as unknown as CliContext;
+    await expect(projectSync(["publish","report.json"],ctx)).rejects.toThrow("offline");
+    online=true;
+    ctx.env.CONTINUUM_SYNC_HOOK_ACTIVE="1";
+    expect((await projectSync(["pull"],ctx) as any).pending_local).toBe(0);
+    expect(attempts).toHaveLength(2);
+    expect(attempts[1]).toEqual(attempts[0]);
+    await projectSync(["pull"],ctx);
+    expect(attempts).toHaveLength(2);
+  } finally {
+    expect(root.startsWith(join(tmpdir(),"continuum-hook-recovery-"))).toBe(true);
+    await rm(root,{recursive:true,force:true});
+  }
+});

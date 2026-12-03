@@ -157,6 +157,23 @@ export async function projectSync(argv: string[], ctx: CliContext) {
       })) as any;
       if (result?.persisted !== true) throw Error("Session not acknowledged");
     };
+    // Lifecycle reads retry one already-authored checkpoint before reading context.
+    // Preserve its original session/retry key and never invent progress in a hook.
+    if (
+      ctx.env.CONTINUUM_SYNC_HOOK_ACTIVE === "1" &&
+      ["start", "pull"].includes(action) && state.pending.length
+    ) {
+      await start();
+      const next = state.pending[0];
+      const ack = (await ctx.call(next.operation, next.args)) as any;
+      if (ack?.persisted !== true || !Number.isSafeInteger(ack.revision) ||
+          ack.revision < 1 || typeof ack.id !== "string")
+        throw Error("No persistence acknowledgement; checkpoint remains queued");
+      state.pending.shift();
+      await save();
+      if (state.pending.length)
+        return { pending_local: state.pending.length, acknowledgements: [ack], synchronized: false };
+    }
     if (action === "start") {
       if (state.pending.length)
         throw Error(
