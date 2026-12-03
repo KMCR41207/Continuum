@@ -27,10 +27,20 @@ Executed an actual `codex exec` session through the installed CLI and the user's
 
 This establishes the **Codex CLI → controlled local API → hosted Continuum database → Codex CLI** path. It does not establish Cursor, automatic lifecycle hooks or a complete two-IDE round trip. The prompt explicitly requested context retrieval; it is not evidence of automatic context injection.
 
-## Remaining Cursor step
+## Actual Cursor and fresh Codex round trip
 
-Cursor 3.9.16 is installed and its Continuum MCP configuration exists. Launching its returned `Anysphere.Cursor` app timed out awaiting computer-control approval. The owner was asked to open Cursor and allow control. No attempt was made to bypass that approval through another launch mechanism.
+The owner opened Cursor and explicitly authorized visible computer control. In its existing project chat (now branded Grok Build), submitted a bounded MCP-only integration request. The prompt supplied the project UUID but did not supply the Codex checkpoint body or update ID. Cursor discovered the configured Continuum tools, fetched revision 3 and correctly reported the Codex checkpoint and its stored identifiers.
 
-After Cursor is available, it must retrieve the existing revision 3 checkpoint itself, publish a distinct reply through its own session, and then a fresh Codex session must retrieve the Cursor reply. Do not manually feed the checkpoint text as evidence of retrieval. The Codex session remains active for this pending exchange. Automatic hooks/context retrieval, live offline recovery, project/account isolation and public onboarding remain unverified.
+Cursor started session `7c4e1a92-3b68-4d15-a8f0-6e2d9c4b71a3` and published acknowledgement `4babc22a-19fb-4150-9f2e-cd8f2e32ee2f` at revision **4**, base revision **3**, retry key `f81b2c44-9d07-4e6a-b3c1-5a7e8d0f2649`. The response reported persisted true, duplicate false and conflict false. Its incremental read after revision 3 returned exactly that acknowledgement. The observed UI result is retained in ignored `artifacts/cursor-roundtrip-ui-2026-12-03.txt`.
+
+A separate, fresh authenticated Codex CLI process then fetched state and updates after revision 3 using only Continuum MCP. Its prompt did not contain Cursor's acknowledgement body or identifiers. Both reads reported revision **4**; it returned the exact Cursor update ID, summary, session, retry key and base revision. Exit status was **0**. Evidence: ignored `artifacts/codex-fresh-read.jsonl`, `.txt` and `.stderr`. The primary connected MCP independently retrieved the identical revision 4 record.
+
+This establishes **Codex CLI → Continuum → actual Cursor session → Continuum → fresh Codex CLI** with persisted incremental readback. Both clients use the same existing scoped connection, so this does not prove separate-user or independently scoped credential isolation. The exchange explicitly requested retrieval/publication; it does not prove automatic hooks or automatic context injection.
+
+## Remaining verification
+
+The earlier Cursor launch approval timeout is resolved by the owner opening the app and authorizing control. Existing MCP settings were preserved, and no extra plugin or model was installed.
+
+Automatic hooks/context retrieval, live offline recovery, independent project/account isolation and public onboarding remain unverified. Both test sessions remain active; the recorded progress is append-only QA history. Native independent PostgreSQL contention tests remain unverified.
 
 No npm checks, distribution rebuild, package publication, application deployment or push occurred. The controlled API process remains running on loopback for the pending Cursor verification. Native independent PostgreSQL contention tests remain unverified; the owner backup waiver remains accepted.
