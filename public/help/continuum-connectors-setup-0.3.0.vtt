@@ -1,0 +1,42 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:08.023 line:60% position:50% size:90% align:center
+Connectors setup on the live website. A connector is a
+scoped Continuum credential, not a live provider OAuth
+login.
+
+2
+00:00:08.023 --> 00:00:16.040 line:60% position:50% size:90% align:center
+Start a named connection. This read-only example enables
+Retrieval, leaves Capture and Writing off, and limits access
+to one project.
+
+3
+00:00:16.040 --> 00:00:23.401 line:60% position:50% size:90% align:center
+Save the connection. The token stays password-masked. Copy
+it privately; never share it in a chat or recording.
+
+4
+00:00:23.401 --> 00:00:30.359 line:60% position:50% size:90% align:center
+Test connection confirms this credential and its
+permissions. It does not sign you into a chat provider or
+prove automatic capture.
+
+5
+00:00:30.359 --> 00:00:39.704 line:60% position:50% size:90% align:center
+Review scope and expiration. Rotate a token to replace it,
+or revoke the connection when a device is lost or access is
+no longer needed.
+
+6
+00:00:39.704 --> 00:00:47.233 line:60% position:50% size:90% align:center
+The disposable credential is now revoked. Existing clients
+must use a newly authorized credential; do not bypass a
+revocation.
+
+7
+00:00:47.233 --> 00:00:55.560 line:60% position:50% size:90% align:center
+Finally, test in the intended client and review its
+activity. Repeat with a separate credential for each tool
+and grant only the permissions it needs.
