@@ -16,6 +16,7 @@ const Integrations = lazy(() => import("./pages/PublicPages").then((m) => ({ def
 const Pricing      = lazy(() => import("./pages/PublicPages").then((m) => ({ default: m.Pricing })));
 const Developers   = lazy(() => import("./pages/PublicPages").then((m) => ({ default: m.Developers })));
 const Docs         = lazy(() => import("./pages/PublicPages").then((m) => ({ default: m.Docs })));
+const HelpPage     = lazy(() => import("./pages/Help").then((m) => ({ default: m.Help })));
 const PolicyPage   = lazy(() => import("./pages/PublicPages").then((m) => ({ default: m.Policy })));
 
 const AuthPage     = lazy(() => import("./pages/Auth").then((m) => ({ default: m.AuthPage })));
@@ -54,6 +55,7 @@ export function App() {
           <Route path="pricing" element={<Pricing />} />
           <Route path="developers" element={<Developers />} />
           <Route path="docs" element={<Docs />} />
+          <Route path="help" element={<HelpPage />} />
           {(["privacy", "terms", "security", "contact"] as const).map((type) => (
             <Route path={type} key={type} element={<PolicyPage type={type} />} />
           ))}

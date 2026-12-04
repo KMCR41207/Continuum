@@ -187,6 +187,7 @@ function WorkspaceLayout() {
             </NavLink>
           )}
           <div className="sidebar-bottom">
+            <NavLink to="/help"><BookOpen size={16} />Help and walkthrough</NavLink>
             {personalStorageRequired ? <NavLink to="/storage"><BookOpen size={16} />My database setup</NavLink> : null}
             <NavLink to="/docs">
               <BookOpen size={16} />

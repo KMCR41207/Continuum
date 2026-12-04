@@ -1,0 +1,45 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:06.064
+Continuum 0.3.0 setup: a real local website walkthrough. Sign-in was completed privately for this disposable test account.
+
+2
+00:00:06.064 --> 00:00:15.106
+1. Connect your own storage using My database setup. Use the public key, keep RLS enabled, and never enter a service-role key in the browser.
+
+3
+00:00:15.106 --> 00:00:23.114
+2. Create a private workspace. This demonstration writes only disposable QA data.
+
+4
+00:00:23.114 --> 00:00:32.016
+3. Create the project whose progress your IDEs will share.
+
+5
+00:00:32.016 --> 00:00:38.882
+4. Give the IDE Retrieval and Writing for this project. Leave global access off. Capture uses a separate credential.
+
+6
+00:00:38.882 --> 00:00:46.800
+The new token is masked. Copy it privately into the CLI login prompt; never put it in an AI chat or video.
+
+7
+00:00:46.800 --> 00:00:56.047
+5. Tools setup supplies commands for your selected project and IDE. Install the public npm package, configure storage, and run continuum login.
+
+8
+00:00:56.047 --> 00:01:04.551
+Private CLI login and project binding were checked off-screen. Restart the IDE after MCP registration and review Codex /hooks trust prompts yourself.
+
+9
+00:01:04.551 --> 00:01:13.149
+6. Verify a real saved checkpoint here. A successful write has persisted: true, an update ID and a revision. A second agent must read the same project.
+
+10
+00:01:13.149 --> 00:01:19.184
+Explicit Codex/Cursor sharing is verified. Automatic startup context may arrive late; request a fresh MCP read when it is missing.
+
+11
+00:01:19.184 --> 00:01:29.040
+Need help? Check diagnosis, project permissions and your storage destination. Funding notices are optional; queued reports can be retried safely.

@@ -134,6 +134,7 @@ export function PublicLayout() {
             <NavLink to="/developers">Developers</NavLink>
             <NavLink to="/pricing">Pricing</NavLink>
             <NavLink to="/docs">Docs</NavLink>
+            <NavLink to="/help">Help</NavLink>
             <div className="nav-account">
               {/* Always show Open App button */}
               <Link
