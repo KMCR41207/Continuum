@@ -455,7 +455,7 @@ export function Connections() {
                     ],
                     [
                       "writing",
-                      "Memory writing — proposals and reviewed corrections",
+                      "Memory writing — proposals, project progress and reviewed corrections",
                     ],
                     ["capture_paused", "Pause capture"],
                     ["global_access", "Allow global context outside projects"],

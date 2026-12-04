@@ -430,22 +430,22 @@ export function Docs() {
           <a href="#limits">05 — Current boundaries</a>
         </aside>
         <div>
+          <p><Link to="/help">New here? Watch the setup video and follow the step-by-step Help guide.</Link></p>
           <section id="setup">
             <BookOpen size={23} />
-            <h2>Configure the service</h2>
+            <h2>Set up your storage</h2>
             <p>
-              Create a Supabase project. Apply all SQL migrations in order from{" "}
-              <code>supabase/migrations</code>, then set{" "}
-              <code>VITE_SUPABASE_URL</code> and{" "}
-              <code>VITE_SUPABASE_ANON_KEY</code> in your local{" "}
-              <code>.env</code>. Use only the publishable or anon key in the
-              browser.
+              Use the deployed website and open My database setup after signing in.
+              For a new, empty Supabase project, download and apply its schema from
+              that page, then connect with your project URL, publishable/anon key
+              and personal database-account login. Existing databases need a
+              reviewed upgrade; do not replay a fresh schema over existing data.
             </p>
             <p>
-              Configure your site URL and authentication redirect URLs in
-              Supabase. Enable email confirmation and configure an email
-              delivery provider for production. Restart the development server
-              after changing environment variables.
+              Keep RLS enabled. Your personal database-account password is separate
+              from the dashboard login and database administrator password. You do
+              not need to clone this repository, edit environment files or run a
+              backend for supported direct-storage CLI/MCP operations.
             </p>
           </section>
           <section id="account">
@@ -460,7 +460,7 @@ export function Docs() {
           <section id="social-signin">
             <h2>Sign in with Google or GitHub</h2>
             <p>Choose Continue with Google or Continue with GitHub on Sign in or Create account. Your first authorized provider login creates your account; later visits sign you in. The buttons become available when the website operator enables each provider.</p>
-            <p>For setup, register OAuth apps with Google and GitHub. Use your Supabase project URL followed by <code>/auth/v1/callback</code> as the provider callback. Add this website’s <code>/auth/callback</code> URL to Supabase’s allowed redirect URLs, then enter the provider client IDs and secrets in Supabase Authentication → Providers. Keep client secrets out of browser environment variables.</p>
+            <p>Website operators only: register OAuth apps with Google and GitHub. Use your Supabase project URL followed by <code>/auth/v1/callback</code> as the provider callback. Add this website’s <code>/auth/callback</code> URL to Supabase’s allowed redirect URLs, then enter the provider client IDs and secrets in Supabase Authentication → Providers. Keep client secrets out of browser environment variables.</p>
             <p>Official guides: <a href="https://supabase.com/docs/guides/auth/social-sign-in/auth-google" target="_blank" rel="noopener noreferrer">Google setup</a> and <a href="https://supabase.com/docs/guides/auth/social-sign-in/auth-github" target="_blank" rel="noopener noreferrer">GitHub setup</a>.</p>
           </section>
           <section id="import">
@@ -484,7 +484,7 @@ export function Docs() {
             <h2>Capture a browser chat</h2>
             <ol>
               <li>In Connections, create a credential with conversation capture enabled and access to your destination project. Copy the token when it appears.</li>
-              <li>From the repository folder, run <code>node apps/browser-extension/build.mjs</code>. In Chrome, open <code>chrome://extensions</code>, enable Developer mode, choose Load unpacked, and select <code>apps/browser-extension/build/chrome</code>.</li>
+              <li>Download the versioned Chrome/Edge extension ZIP from Tools setup and extract it. In Chrome, open <code>chrome://extensions</code>, enable Developer mode, choose Load unpacked, and select the extracted extension folder. No repository build is needed. Unsigned Firefox builds support temporary developer loading only.</li>
               <li>Open the extension Settings. Use the backend and publishable key for this workspace, enter the capture token, save, and test the connection.</li>
               <li>Authorize capture, enable ChatGPT or Claude, turn auto-capture on, leave capture unpaused, and select your permitted destination project.</li>
               <li>Open a saved provider chat and wait for the reply to finish. Check the saved confirmation and open Conversations to verify the messages. Load older messages in the provider page if you need them captured.</li>
@@ -494,8 +494,8 @@ export function Docs() {
           <section id="ide">
             <h2>Read the latest saved chat in your IDE</h2>
             <p>Open Chat Links and choose Copy IDE prompt for a saved conversation. Your IDE connection needs retrieval permission, access to the chat’s project, and permission to read that conversation’s history.</p>
-            <p>For first-time Codex setup, run these commands from the repository folder. Replace <code>CHAT_ID</code> with the ID from the copied prompt.</p>
-            <pre className="standalone-code"><code>{"node server/cli.ts login --conversation CHAT_ID\nnode server/cli.ts mcp on --agents codex"}</code></pre>
+            <p>For first-time Codex setup, install the public CLI and run these commands from your project folder. Configure personal storage first when applicable, following the Help guide. Replace <code>CHAT_ID</code> with the ID from the copied prompt.</p>
+            <pre className="standalone-code"><code>{'npm install -g "@manicharan.reddy/continuum@0.3.0"\ncontinuum login --conversation CHAT_ID\ncontinuum mcp on --agents codex'}</code></pre>
             <p>The login command opens a connection form for the selected chat. Review and authorize its permissions, copy the credential into the hidden local login prompt, and press Enter. Register the server, restart Codex, and paste the IDE prompt. Use <code>--agents claude</code> or <code>--agents cursor</code> for those installed clients.</p>
             <p>Each MCP read fetches the latest saved messages. Ask for a fresh read after further captures. A localhost workspace link opens on the computer running the website.</p>
           </section>

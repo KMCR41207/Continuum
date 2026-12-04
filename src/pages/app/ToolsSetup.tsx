@@ -99,18 +99,19 @@ const guides: ToolGuide[] = [
       "Node.js 22.16+ and the published Continuum CLI",
       "An MCP-compatible IDE or agent",
       "A retrieval-enabled scoped credential",
+      "Writing permission when publishing project progress",
     ],
     steps: [
       {
         title: "Choose what the IDE can read",
         description:
-          "Create a separate connection with Retrieval enabled. Scope it to only the projects or conversations the IDE needs. Capture and Writing can remain off.",
+          "Create a separate connection with Retrieval enabled. For project progress sharing, also enable Writing and select that project. Capture can remain off. For read-only access, leave Writing off.",
         action: { label: "Create MCP credential", to: "/app/connections" },
       },
       {
         title: "Sign the local CLI in",
         description:
-          "After the npm release is published, install the CLI and run login. A browser window opens so you can approve the scope and paste the newly issued token into the private local prompt.",
+          "Install the published CLI, configure your personal database when applicable, then run login. Review the requested scope and enter the scoped token only in the private local prompt.",
         command: "continuum login",
       },
       {
@@ -224,21 +225,22 @@ export function ToolsSetupPage() {
 
       <section className="tools-setup-layout" aria-label="Continuum tool setup">
         <section className="app-section" style={{gridColumn:'1 / -1'}}>
-          <h2>Public CLI and IDE setup — release candidate</h2>
-          <p>The npm package is prepared but not published. These npm commands become available only after owner approval and publication. Node 22.16 or newer is required; no repository clone or private backend is needed for hosted project synchronization.</p>
-          <label>IDE<select value={client} onChange={e=>setClient(e.target.value)}>{['codex','claude','cursor','kiro'].map(x=><option key={x}>{x}</option>)}</select></label>
-          <label>Project<select value={selectedProject?.id||''} onChange={e=>setProject(e.target.value)}>{projects.data.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-          <pre>{`npm install -g @manicharan.reddy/continuum@0.3.0\n${personalStorageRequired?'continuum configure-storage --url <YOUR_PERSONAL_SUPABASE_URL> --key <YOUR_PUBLISHABLE_KEY>\n':''}continuum login\n${selectedProject?`continuum sync bind ${selectedProject.id}\n`:''}${client==='kiro'?'# Kiro MCP command: continuum mcp serve':`continuum mcp on --agents ${client}`}\ncontinuum setup-ide --approve${client==='kiro'?'':` --hooks ${client}`}\ncontinuum diagnose`}</pre>
+          <h2>Public CLI and IDE setup</h2>
+          <p>Version 0.3.0 is published on npm. Node 22.16 or newer is required. Follow the commands below from your project folder; direct personal-storage synchronization does not require cloning this repository or running a backend.</p>
+          <p><Link to="/help">Watch the setup video and follow the complete guide</Link></p>
+          <label>IDE<select aria-label="IDE" value={client} onChange={e=>setClient(e.target.value)}>{['codex','claude','cursor','kiro'].map(x=><option key={x}>{x}</option>)}</select></label>
+          <label>Project<select aria-label="Project" value={selectedProject?.id||''} onChange={e=>setProject(e.target.value)}>{projects.data.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+          <pre>{`npm install -g "@manicharan.reddy/continuum@0.3.0"\n${personalStorageRequired?'continuum configure-storage --url <YOUR_PERSONAL_SUPABASE_URL> --key <YOUR_PUBLISHABLE_KEY>\n':''}continuum login\n${selectedProject?`continuum sync bind ${selectedProject.id}\n`:'# Create a project, then bind its UUID before syncing.\n'}${client==='kiro'?'# Kiro MCP command: continuum mcp serve':`continuum mcp on --agents ${client}`}\ncontinuum setup-ide --approve${client==='kiro'?'':` --hooks ${client}`}\ncontinuum diagnose`}</pre>
           <p>Approve configuration changes explicitly, then restart/trust the integration in your IDE. Claude Code must be installed. Kiro MCP registration remains manual; legacy Kiro hooks are unsupported. Personal users must select their own database before login and use a scoped token from it.</p>
           <p><a href="/downloads/continuum-chrome-0.2.5.zip" download>Chrome/Edge extension 0.2.5</a> · <a href="/downloads/continuum-firefox-0.2.5.zip" download>Firefox developer extension 0.2.5</a></p>
           <p>Extract the Chrome ZIP, enable Developer mode in Extensions, and Load unpacked. Unsigned Firefox packages support temporary developer installation only; permanent distribution needs Mozilla signing. Configure your own destination/token in Settings.</p>
-          <p>Update: <code>npm install -g @manicharan.reddy/continuum@latest</code>. Remove adapters with <code>continuum setup-ide --approve --remove</code>, remove MCP entries with <code>continuum mcp off</code>, log out, then <code>npm uninstall -g @manicharan.reddy/continuum</code>.</p>
+          <p>Update: <code>npm install -g "@manicharan.reddy/continuum@latest"</code>. Remove adapters and hooks with <code>continuum setup-ide --approve --remove --hooks codex,cursor</code>, remove MCP entries with <code>continuum mcp off --agents codex,cursor</code>, log out, then <code>npm uninstall -g "@manicharan.reddy/continuum"</code>. Use only the clients you previously configured.</p>
         </section>
         {personalStorageRequired ? <div className="notice" style={{ gridColumn: "1 / -1" }}>
           <strong>Your tools must use your personal database.</strong>
           <p>In extension Settings, choose the direct Supabase connection and use the URL and public key from My database setup. Create its capture token in this workspace. Do not use the shared Render API for personal storage.</p>
-          <p>For MCP, set CONTINUUM_SUPABASE_URL and CONTINUUM_SUPABASE_KEY to those same personal values, plus a scoped CONTINUUM_TOKEN created here. Remove CONTINUUM_API_URL so requests go directly to your project. Run your local MCP server with those settings; the registration commands below require that environment.</p>
-          <p>Background processing needs your own worker: configure its private SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY for your project, then run npm run worker on your computer. Keep that server key out of the browser, extension and MCP client.</p>
+          <p>For MCP, run configure-storage with your personal URL and public key before login, as shown above. Remove obsolete CONTINUUM_API_URL overrides. The local CLI stores your selected destination and scoped token privately; never put a service-role key in MCP settings.</p>
+          <p>Optional background extraction/indexing needs a separately configured worker. It is not required for CLI/MCP project-progress synchronization. Worker deployment is an operator task; keep its server credentials out of the browser, extension and MCP client.</p>
           <Link className="text-link" to="/storage">Open My database setup</Link>
         </div> : null}
         <div className="tool-picker" role="tablist" aria-label="Setup type">

@@ -134,7 +134,7 @@ test("owner creates minimal permissions, sees failed validation, changes permiss
     }),
   ).toHaveCount(0);
   await dialog
-    .getByLabel("Memory writing — proposals and reviewed corrections")
+    .getByLabel(/Memory writing/)
     .check();
   await dialog.getByRole("button", { name: "Save permissions" }).click();
   await expect(
