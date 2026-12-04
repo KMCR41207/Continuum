@@ -25,15 +25,19 @@ The owner explicitly authorized finalizing the proprietary license and publishin
 - The hash-guarded `npm publish` of the exact inspected tarball exited **0**, printing `+ @manicharan.reddy/continuum@0.3.0` and a processing notice. No duplicate publication was submitted after this acknowledgement.
 - Public checks after acknowledgement still returned E404 for version 0.3.0. Package-level metadata returned HTTP 200 with only `0.0.0-stage` and `latest: 0.0.0-stage`. This placeholder is not the reviewed runtime.
 - The installed npm CLI lacked the `stage` command. A one-off official npm 11.21.3 invocation (no global/app dependency changes) ran `npm stage list @manicharan.reddy/continuum --json` and returned `[]`. There is no listed pending staged release to promote. Do not infer that another owner approval is required from the placeholder alone.
-- A fresh version-specific registry installation was attempted and returned E404; it is **not verified**. The successful installation above used the local inspected tarball.
+- The first fresh version-specific registry installation returned E404 while npm processed the upload. The subsequent public registry installation succeeded: **15 packages installed**, with scripts disabled, into a fresh disposable prefix.
+- Public metadata now exposes **0.3.0** and `latest: 0.3.0`. Its shasum matches the inspected release. Downloaded the actual registry tarball and verified SHA-256 `2da46fd3805f56b112da3809e97966b5a1801872e0b770be8bf116a0d5800a93` (36,125 bytes), exactly matching the owner-reviewed tarball.
+- The registry-installed CLI version/help and stdio MCP initialization passed: **24 tools**, all five synchronization handler fixture calls passed. The HTTP fixture remains distinct from production synchronization testing.
 
 Evidence remains outside Git in ignored artifacts: `npm-release-pack.json`, `approved-release-validation.json`, the inspected tarball and disposable installation.
 
 ## Publication state
 
-**Publication command accepted; public availability unverified.** npm accepted the owner-authorized upload, but version 0.3.0 was not publicly retrievable at the last check. This is not a successful public installation or integrity verification. No further owner publication authorization is needed. Keep the exact inspected tarball; do not rebuild, bump versions, republish or change registry security to work around processing.
+**Published and publicly verified.** Version 0.3.0 is public and the `latest` tag points to it. Actual public-tarball integrity, fresh registry installation and the registry-installed runtime checks passed. No duplicate publication, version bump or registry security change was needed. The initial processing/placeholder limitation above is resolved.
 
-Target package page: https://www.npmjs.com/package/@manicharan.reddy/continuum . This currently identifies the package placeholder, not proof that version 0.3.0 is available. After processing, verify version-specific metadata and shasum, install the exact version from the public registry into a new prefix, and exercise that installed runtime. If npm continues to withhold the version, inspect the owner's npm dashboard/notifications or contact npm support with the package/version; do not fabricate success.
+Package page: https://www.npmjs.com/package/@manicharan.reddy/continuum . Install with `npm install -g "@manicharan.reddy/continuum@0.3.0"`. For an archive without installation, use `npm pack "@manicharan.reddy/continuum@0.3.0"`.
+
+Additional ignored evidence: `npm-public-registry-verification.json`, `npm-registry-release.tgz`, `npm-registry-runtime-validation.json` and the fresh `npm-registry-install-20261204` prefix. Earlier artifact reports labelled the installed-runtime harness as a local-tarball fixture; the invocation for this check explicitly selected the registry-installed prefix, and the installation command fetched the version by package name from registry.npmjs.org.
 
 ## Remaining product limits
 

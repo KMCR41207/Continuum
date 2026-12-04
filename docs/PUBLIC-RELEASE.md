@@ -1,6 +1,6 @@
 # Continuum runtime 0.3.0 — authorized npm release
 
-The owner approved the proprietary license and npm publication on 4 December 2026. Website/API deployment and Git push remain separate. The changed artifact passed clean installation and all five packaged synchronization handler fixture checks. The owner completed npm login and publication 2FA. npm accepted the inspected tarball with exit 0, but public registry visibility/installation of version 0.3.0 remains unverified while only a placeholder is exposed. See [exact results, integrity and remaining limits](NPM-PUBLICATION-2026-12-04.md).
+The owner approved the proprietary license and npm publication on 4 December 2026. Website/API deployment and Git push remain separate. The changed artifact passed clean installation and all five packaged synchronization handler fixture checks. The owner completed npm login and publication 2FA. Version 0.3.0 is now publicly available as latest. Public tarball integrity, fresh registry installation and the registry-installed CLI/MCP checks passed. See [exact results, integrity and remaining limits](NPM-PUBLICATION-2026-12-04.md).
 
 The package uses `SEE LICENSE IN LICENSE.md`. [Approved proprietary terms](../LICENSE.md) permit royalty-free personal/internal business installation and use while restricting unauthorized redistribution. Third-party licenses remain in force; [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) contains inspected runtime dependency license/notice texts. The standalone published package guide is [npm-README.md](npm-README.md).
 
