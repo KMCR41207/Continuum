@@ -1,0 +1,51 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:09.580 line:60% position:50% size:90% align:center
+MCP setup on the live website. Connect your IDE to the same
+permitted project. Private login prompts and native IDE
+trust dialogs are not filmed.
+
+2
+00:00:09.580 --> 00:00:17.458 line:60% position:50% size:90% align:center
+For progress sharing, enable Retrieval and Writing, grant
+the one project, and leave Capture and global access off.
+
+3
+00:00:17.458 --> 00:00:24.189 line:60% position:50% size:90% align:center
+Save the connection. The token stays password-masked. Copy
+it privately; never share it in a chat or recording.
+
+4
+00:00:24.189 --> 00:00:32.174 line:60% position:50% size:90% align:center
+Test connection confirms this credential and its
+permissions. It does not sign you into a chat provider or
+prove automatic capture.
+
+5
+00:00:32.174 --> 00:00:38.688 line:60% position:50% size:90% align:center
+Choose Codex. Install the public package, configure your own
+database, log in privately, bind this project, and register
+MCP.
+
+6
+00:00:38.688 --> 00:00:45.207 line:60% position:50% size:90% align:center
+Choose Cursor to see its specific commands. Approve changes
+to your settings, then restart the IDE.
+
+7
+00:00:45.207 --> 00:00:51.721 line:60% position:50% size:90% align:center
+Choose Claude Code: its CLI must be installed. Review
+supported hooks and trust prompts.
+
+8
+00:00:51.721 --> 00:01:03.617 line:60% position:50% size:90% align:center
+Choose Kiro: register continuum mcp serve manually. Legacy
+Kiro hooks are unsupported.
+
+9
+00:01:03.617 --> 00:01:13.560 line:60% position:50% size:90% align:center
+This is an actual saved CLI checkpoint. Confirm the revision
+and request a fresh read from your second agent. Website
+commands are shown; native IDE setup is a separate manual
+step.
