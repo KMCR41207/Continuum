@@ -60,8 +60,11 @@ test('each setup has its own captioned recording and matching written instructio
   await expect(section.getByRole('link',{name:/Open .* in Tools setup/})).toHaveAttribute('href',`/app/tools?tool=${id}`);
   const captions=await request.get(`/help/continuum-${id}-setup-0.3.0.vtt`);expect(captions.ok()).toBe(true);
   const text=await captions.text();expect(text).toMatch(/^WEBVTT/);expect(text).not.toMatch(/ctm_[a-f0-9]{64}/);
-  await video.evaluate((el:HTMLVideoElement)=>{el.preload='metadata';el.load();});
-  await expect.poll(()=>video.evaluate((el:HTMLVideoElement)=>el.videoWidth)).toBe(1280);
+  await video.scrollIntoViewIfNeeded();
+  await video.evaluate(async(el:HTMLVideoElement)=>{el.muted=true;await el.play();});
+  await expect.poll(()=>video.evaluate((el:HTMLVideoElement)=>({width:el.videoWidth,error:el.error?.message||null})),{timeout:20000}).toEqual({width:1280,error:null});
+  await expect.poll(()=>video.evaluate((el:HTMLVideoElement)=>el.currentTime),{timeout:20000}).toBeGreaterThan(0);
+  await video.evaluate((el:HTMLVideoElement)=>el.pause());
   const duration=await video.evaluate((el:HTMLVideoElement)=>el.duration);expect(duration).toBeGreaterThan(30);
   const seconds=(s:string)=>s.split(':').reduce((sum,n)=>sum*60+Number(n),0);
   const cues=[...text.matchAll(/(\d\d:\d\d:\d\d\.\d{3}) --> (\d\d:\d\d:\d\d\.\d{3})/g)];expect(cues.length).toBeGreaterThanOrEqual(5);

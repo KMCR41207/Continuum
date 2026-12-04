@@ -355,6 +355,9 @@
   gap: 24px;
   padding-bottom: 60px;
 }
+.tools-setup-layout > * { min-width: 0; }
+.tools-setup-layout > .app-section pre { max-width: 100%; overflow-x: auto; }
+.tools-setup-layout p code { white-space: normal; overflow-wrap: anywhere; }
 .tool-picker {
   display: grid;
   gap: 10px;
