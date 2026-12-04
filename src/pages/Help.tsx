@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import {SetupVideo, setupTutorials} from '../components/SetupVideo';
 
 export function Help() {
   return <div className="content inner-page docs-page setup-help">
@@ -14,6 +15,17 @@ export function Help() {
         Your browser cannot play this video. Follow the written steps below.
       </video>
       <p><a href="/help/continuum-setup-0.3.0.webm" download>Download the walkthrough</a> · <a href="#setup-steps">Read the complete steps</a></p>
+    </section>
+    <section className="help-tool-videos" aria-labelledby="tool-videos-title">
+      <h2 id="tool-videos-title">A separate video for each setup</h2>
+      <p>Choose your setup below. Each recording has English captions, downloadable video and written steps. The original complete walkthrough remains above.</p>
+      <nav className="help-chapters" aria-label="Setup videos">
+        {setupTutorials.map(tutorial => <a key={tutorial.id} href={`#video-${tutorial.id}`}>{tutorial.title}</a>)}
+      </nav>
+      {setupTutorials.map(tutorial => <div key={tutorial.id} id={`video-${tutorial.id}`}>
+        <SetupVideo id={tutorial.id} headingId={`help-video-${tutorial.id}`} />
+        <p><Link to={`/app/tools?tool=${tutorial.id}`}>Open {tutorial.title.toLowerCase()} in Tools setup</Link></p>
+      </div>)}
     </section>
     <nav className="help-chapters" aria-label="Setup chapters">
       <a href="#help-account">1. Account and storage</a><a href="#help-project">2. Project and access</a><a href="#help-install">3. Install</a><a href="#help-connect">4. Connect an IDE</a><a href="#help-verify">5. Verify</a><a href="#help-troubleshoot">Troubleshooting</a>

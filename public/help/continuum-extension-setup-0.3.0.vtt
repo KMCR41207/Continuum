@@ -1,33 +1,49 @@
 WEBVTT
 
 1
-00:00:00.001 --> 00:00:06.665 line:75% position:50% size:90% align:center
-Browser extension setup on the live Continuum website. This uses disposable test data; sign-in and storage login happened privately.
+00:00:00.001 --> 00:00:06.665 line:60% position:50% size:90% align:center
+Browser extension setup on the live Continuum website. This
+uses disposable test data; sign-in and storage login
+happened privately.
 
 2
-00:00:06.665 --> 00:00:15.546 line:75% position:50% size:90% align:center
-Download the Chrome/Edge ZIP and extract it. In your browser, enable Developer mode and Load unpacked. Firefox uses a temporary unsigned developer installation.
+00:00:06.665 --> 00:00:15.546 line:60% position:50% size:90% align:center
+Download the Chrome/Edge ZIP and extract it. In your
+browser, enable Developer mode and Load unpacked. Firefox
+uses a temporary unsigned developer installation.
 
 3
-00:00:15.546 --> 00:00:24.041 line:75% position:50% size:90% align:center
-Create a separate scoped connection. Enable Capture and Retrieval for the current project picker, restrict history, and leave Writing and global access off.
+00:00:15.546 --> 00:00:24.041 line:60% position:50% size:90% align:center
+Create a separate scoped connection. Enable Capture and
+Retrieval for the current project picker, restrict history,
+and leave Writing and global access off.
 
 4
-00:00:24.041 --> 00:00:30.907 line:75% position:50% size:90% align:center
-Save the connection. The token stays password-masked. Copy it privately; never share it in a chat or recording.
+00:00:24.041 --> 00:00:30.907 line:60% position:50% size:90% align:center
+Save the connection. The token stays password-masked. Copy
+it privately; never share it in a chat or recording.
 
 5
-00:00:30.907 --> 00:00:38.324 line:75% position:50% size:90% align:center
-Test connection confirms this credential and its permissions. It does not sign you into a chat provider or prove automatic capture.
+00:00:30.907 --> 00:00:38.324 line:60% position:50% size:90% align:center
+Test connection confirms this credential and its
+permissions. It does not sign you into a chat provider or
+prove automatic capture.
 
 6
-00:00:38.324 --> 00:00:48.499 line:75% position:50% size:90% align:center
-In extension Settings, use your own Supabase project URL and public key for personal storage, plus the scoped capture token. The website address is for opening Continuum.
+00:00:38.324 --> 00:00:48.499 line:60% position:50% size:90% align:center
+In extension Settings, use your own Supabase project URL and
+public key for personal storage, plus the scoped capture
+token. The website address is for opening Continuum.
 
 7
-00:00:48.499 --> 00:01:07.054 line:75% position:50% size:90% align:center
-The real extension connection test passed. Select the destination project, keep Auto capture on, and leave Capture paused off. Settings save automatically.
+00:00:48.499 --> 00:01:07.054 line:60% position:50% size:90% align:center
+The real extension connection test passed. Select the
+destination project, keep Auto capture on, and leave Capture
+paused off. Settings save automatically.
 
 8
-00:01:07.054 --> 00:01:16.720 line:75% position:50% size:90% align:center
-Next, open a saved ChatGPT or Claude chat and confirm new messages update the same Continuum conversation. Provider sign-in and live chat capture are not demonstrated in this video.
+00:01:07.054 --> 00:01:16.720 line:60% position:50% size:90% align:center
+Next, open a saved ChatGPT or Claude chat and confirm new
+messages update the same Continuum conversation. Provider
+sign-in and live chat capture are not demonstrated in this
+video.

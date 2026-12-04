@@ -691,18 +691,19 @@ export function Connections() {
                 <hr />
                 <h3>Client setup</h3>
                 <p>
-                  From the repository, use Node 22.18+ and set
-                  CONTINUUM_SUPABASE_URL, CONTINUUM_SUPABASE_KEY (publishable
-                  key), and CONTINUUM_TOKEN in your client environment.
+                  Use Node 22.16 or newer and install the published CLI.
+                  For personal storage, configure your own database before
+                  login. Enter this scoped token only in the private prompt.
                 </p>
                 <pre>
-                  node server/cli.ts diagnostics{"\n"}node server/mcp.ts
+                  {'npm install -g "@manicharan.reddy/continuum@0.3.0"\ncontinuum login\ncontinuum diagnose'}
                 </pre>
                 <p>
-                  Configure the MCP command as <code>node</code> with the
-                  absolute path to <code>server/mcp.ts</code> as its argument.
-                  The server validates its credential before starting. Capture
-                  requires an explicit import call.
+                  <Link to="/app/tools?tool=mcp">Tools setup</Link> provides
+                  project-specific MCP registration commands and a separate
+                  video for each setup. Review configuration changes before
+                  approving them, then restart your IDE. Browser capture uses
+                  the separate extension setup.
                 </p>
                 <h3>Recent connection activity</h3>
                 {events.error && <Notice error>{events.error}</Notice>}

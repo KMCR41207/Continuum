@@ -671,3 +671,15 @@
 .setup-help pre { overflow-x: auto; max-width: 100%; }
 .help-steps dt { font-weight: 600; margin-top: 22px; }
 .help-steps dd { margin: 6px 0 0; line-height: 1.7; }
+.setup-tutorial { margin-block: 28px; min-width: 0; }
+.setup-tutorial video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 12px; background: #111827; }
+.setup-tutorial video::cue { font-size: clamp(10px, 1.5vw, 20px); }
+.setup-tutorial-links { display: flex; flex-wrap: wrap; gap: 12px 24px; }
+.setup-tutorial-limits { font-size: 0.9rem; line-height: 1.65; }
+.setup-tutorial details { margin-top: 16px; }
+.setup-tutorial summary { cursor: pointer; font-weight: 600; padding-block: 8px; }
+.setup-tutorial ol { padding-left: 24px; }
+.setup-tutorial li { margin-block: 12px; line-height: 1.65; }
+.help-tool-videos > div { margin-block: 40px; scroll-margin-top: 100px; }
+.tool-guide > .setup-tutorial { margin-inline: 30px; }
+@media (max-width: 640px) { .tool-guide > .setup-tutorial { margin-inline: 20px; } }

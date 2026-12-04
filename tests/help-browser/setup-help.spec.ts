@@ -43,3 +43,31 @@ test('extension downloads return archives and documentation uses public installa
  await expect(page.locator('#ide pre')).not.toContainText('node server/cli.ts');
  await expect(page.getByRole('link',{name:/Watch the setup video/})).toHaveAttribute('href','/help');
 });
+
+test('each setup has its own captioned recording and matching written instructions',async({page,request})=>{
+ await page.goto('/help');
+ const tutorials=[['extension','Browser extension setup'],['mcp','MCP and IDE setup'],['connectors','Scoped connector setup']];
+ for(const [id,title] of tutorials){
+  const section=page.locator(`#video-${id}`);
+  await page.getByRole('navigation',{name:'Setup videos',exact:true}).getByRole('link',{name:title,exact:true}).click();
+  const video=section.getByLabel(`${title} walkthrough`,{exact:true});
+  await expect(video).toHaveAttribute('preload','none');
+  await expect(video).toHaveAttribute('controls','');
+  await expect(video.locator('source')).toHaveAttribute('src',`/help/continuum-${id}-setup-0.3.0.webm`);
+  await expect(video.locator('track')).toHaveAttribute('kind','captions');
+  await section.getByText('Read the step-by-step instructions',{exact:true}).click();
+  await expect(section.locator('details li')).toHaveCount(5);
+  await expect(section.getByRole('link',{name:/Open .* in Tools setup/})).toHaveAttribute('href',`/app/tools?tool=${id}`);
+  const captions=await request.get(`/help/continuum-${id}-setup-0.3.0.vtt`);expect(captions.ok()).toBe(true);
+  const text=await captions.text();expect(text).toMatch(/^WEBVTT/);expect(text).not.toMatch(/ctm_[a-f0-9]{64}/);
+  await video.evaluate((el:HTMLVideoElement)=>{el.preload='metadata';el.load();});
+  await expect.poll(()=>video.evaluate((el:HTMLVideoElement)=>el.videoWidth)).toBe(1280);
+  const duration=await video.evaluate((el:HTMLVideoElement)=>el.duration);expect(duration).toBeGreaterThan(30);
+  const seconds=(s:string)=>s.split(':').reduce((sum,n)=>sum*60+Number(n),0);
+  const cues=[...text.matchAll(/(\d\d:\d\d:\d\d\.\d{3}) --> (\d\d:\d\d:\d\d\.\d{3})/g)];expect(cues.length).toBeGreaterThanOrEqual(5);
+  for(const cue of cues){expect(seconds(cue[2])).toBeGreaterThan(seconds(cue[1]));expect(seconds(cue[2])).toBeLessThanOrEqual(duration+0.1);}
+  const poster=await request.get(`/help/continuum-${id}-setup-0.3.0-poster.jpg`);expect(poster.ok()).toBe(true);expect((await poster.body()).subarray(0,2).toString('hex')).toBe('ffd8');
+ }
+ await expect(page.locator('#video-extension')).toContainText('project picker also needs Retrieval');
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+});

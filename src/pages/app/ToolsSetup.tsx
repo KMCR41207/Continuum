@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { personalStorageRequired } from "../../lib/supabase";
+import {SetupVideo} from '../../components/SetupVideo';
 
 type ToolId = "extension" | "mcp" | "connectors";
 
@@ -45,7 +46,7 @@ const guides: ToolGuide[] = [
     requirements: [
       "Chrome, Edge, or Firefox",
       "A Continuum project for captured chats",
-      "A capture-only scoped credential",
+      "A scoped Capture credential, with Retrieval for the project picker",
     ],
     steps: [
       {
@@ -62,13 +63,13 @@ const guides: ToolGuide[] = [
       {
         title: "Create capture access",
         description:
-          "Create a connection with Conversation capture enabled. Select the destination project and leave Retrieval and Writing off unless you explicitly need them. Copy the token when it appears.",
+          "Create a connection with Conversation capture enabled. The current extension project picker also requires Retrieval. Grant only the destination project, restrict conversation history and leave Writing and Global access off. Copy the token privately when it appears.",
         action: { label: "Create scoped connection", to: "/app/connections" },
       },
       {
         title: "Connect the extension",
         description:
-          "Open the extension Settings, enter the one-time token, confirm the Continuum website address, choose the project, enable the providers you use, and save. Keep Auto capture on for automatic updates.",
+          "Open extension Settings. For personal storage, enter your Supabase URL and public key plus the capture token. Set the Continuum website address separately, test the connection, select the project and enable your providers. Settings save automatically. Keep Auto capture on and capture unpaused.",
       },
       {
         title: "Capture and confirm",
@@ -288,6 +289,8 @@ export function ToolsSetupPage() {
             </div>
             <span className="tool-time">{selected.time}</span>
           </header>
+
+          <SetupVideo key={selected.id} id={selected.id} headingId={`tool-video-${selected.id}`} />
 
           <aside className="tool-requirements" aria-label="Before you start">
             <KeyRound size={18} aria-hidden="true" />
