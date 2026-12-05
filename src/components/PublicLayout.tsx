@@ -87,13 +87,13 @@ export function PublicLayout() {
     return () => document.removeEventListener("mousedown", handler);
   }, [profileOpen]);
 
-  async function signOut() {
+  async function signOut(switchAccount = false) {
     setProfileError("");
     try {
-      const { error } = await accountDb().auth.signOut();
+      const { error } = await accountDb().auth.signOut({ scope: "local" });
       if (error) throw error;
       setProfileOpen(false);
-      navigate("/");
+      navigate(switchAccount ? "/signin" : "/");
     } catch {
       setProfileError("Unable to sign out. Please try again.");
     }
@@ -177,6 +177,9 @@ export function PublicLayout() {
                       >
                         <User size={14} /> Profile & settings
                       </Link>
+                      <button className="profile-item" role="menuitem" onClick={() => void signOut(true)}>
+                        <User size={14} /> Switch account
+                      </button>
                       <button
                         className="profile-item profile-signout"
                         role="menuitem"

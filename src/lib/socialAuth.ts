@@ -1,6 +1,13 @@
 export type SocialProvider = "google" | "github";
 export type SocialProviders = Record<SocialProvider, boolean>;
 
+export function hasOAuthError(search: string, hash = "") {
+  return [search, hash].some(value => {
+    const params = new URLSearchParams(value.replace(/^[?#]/, ""));
+    return params.has("error") || params.has("error_code");
+  });
+}
+
 export async function loadSocialProviders(url: string, key: string, signal?: AbortSignal): Promise<SocialProviders> {
   const response = await fetch(new URL("auth/v1/settings", url.replace(/\/$/, "") + "/"), {
     headers: { apikey: key }, signal,

@@ -5,7 +5,7 @@ import { Brand, Notice, TextLink } from "../components/ui";
 import { configured, accountDb as db } from "../lib/supabase";
 import { useAuth } from "../lib/AuthContext";
 import { errorMessage } from "../lib/api";
-import { loadSocialProviders, socialOAuthRequest, type SocialProvider, type SocialProviders } from "../lib/socialAuth";
+import { hasOAuthError, loadSocialProviders, socialOAuthRequest, type SocialProvider, type SocialProviders } from "../lib/socialAuth";
 import { selfHosted } from "../lib/localBackend";
 export function AuthPage({
   mode,
@@ -253,13 +253,29 @@ export function AuthPage({
 export function OAuthCallback() {
   // The shared Supabase client detects the PKCE callback and exchanges its code
   // before AuthProvider's getSession resolves. Do not exchange it twice here.
-  const { session, loading } = useAuth();
+  const { session, loading, error } = useAuth();
+  const [retryError, setRetryError] = useState("");
+  const [retrying, setRetrying] = useState(false);
+  const failed = hasOAuthError(window.location.search, window.location.hash) || Boolean(error);
+  async function retry() {
+    setRetrying(true);
+    try {
+      const { error } = await db().auth.signOut({ scope: "local" });
+      if (error) throw error;
+      window.location.replace("/signin");
+    } catch {
+      setRetryError("Unable to clear the previous session. Please try again.");
+      setRetrying(false);
+    }
+  }
   if (loading) return <main className="auth-callback"><p role="status">Finishing sign-in…</p></main>;
-  if (session) return <Navigate to="/app" replace />;
+  if (session && !failed) return <Navigate to="/app" replace />;
   return <main className="auth-callback">
     <Brand />
     <h1>Sign-in wasn’t completed</h1>
     <p>The sign-in was cancelled, expired, or could not be verified. Please try again in this browser.</p>
-    <Link className="button" to="/signin" replace>Back to sign in</Link>
+    {session && <p>The previous account is still signed in. Retry to sign out of this browser and choose your account again.</p>}
+    {retryError && <Notice error>{retryError}</Notice>}
+    <button className="button" disabled={retrying} onClick={() => void retry()}>{retrying ? "Please wait…" : "Try sign-in again"}</button>
   </main>;
 }

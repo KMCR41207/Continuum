@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
-import { Routes, Route, Link } from "react-router-dom";
+import { Routes, Route, Link, Navigate, useLocation } from "react-router-dom";
+import { hasOAuthError } from "./lib/socialAuth";
 import { PublicLayout } from "./components/PublicLayout";
 import { AppLayout } from "./components/AppLayout";
 import { StorageSetupPage } from "./components/PersonalStorageGate";
@@ -45,6 +46,9 @@ const SecurityPage = lazy(() => import("./pages/app/ProductPages").then((m) => (
 
 // Minimal fallback shown while a lazy chunk is downloading (no layout shift).
 export function App() {
+  const location = useLocation();
+  if (location.pathname !== "/auth/callback" && hasOAuthError(location.search, location.hash))
+    return <Navigate to={`/auth/callback${location.search}${location.hash}`} replace />;
   return (
     <Suspense fallback={<PageLoading />}>
       <Routes>

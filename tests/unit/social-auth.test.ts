@@ -1,8 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadSocialProviders, socialOAuthRequest } from "../../src/lib/socialAuth";
+import { hasOAuthError, loadSocialProviders, socialOAuthRequest } from "../../src/lib/socialAuth";
 
 afterEach(() => vi.unstubAllGlobals());
 describe("social authentication", () => {
+  it("detects failed OAuth returns in query or fragment without treating a successful code as failure", () => {
+    expect(hasOAuthError("?error=invalid_request&error_code=bad_oauth_state")).toBe(true);
+    expect(hasOAuthError("", "#error=access_denied")).toBe(true);
+    expect(hasOAuthError("?code=valid-code")).toBe(false);
+    expect(hasOAuthError("?next=/app")).toBe(false);
+  });
   it("uses the public backend provider configuration without assuming either provider works", async () => {
     const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ external: { google: true, github: false } })));
     vi.stubGlobal("fetch", fetcher);
