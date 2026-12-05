@@ -7,6 +7,7 @@
  * no Supabase service key is ever used here.
  */
 import { execFile, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, hostname, platform as osPlatform } from "node:os";
@@ -42,7 +43,7 @@ export type CliContext = {
 };
 
 // ── local state (~/.continuum) ───────────────────────────────────────────────
-export type LocalConfig = { api_url?: string; app_url?: string; supabase_url?:string; supabase_key?:string };
+export type LocalConfig = { storage_provider?: "local" | "supabase"; api_url?: string; app_url?: string; supabase_url?:string; supabase_key?:string };
 export const statePaths = (home: string) => ({
   dir: join(home, ".continuum"),
   token: join(home, ".continuum", "token"),
@@ -69,6 +70,12 @@ export async function gatewayEnv(home: string, env: NodeJS.ProcessEnv, token?: s
   const config = await readLocalConfig(home);
   const resolved = token ?? (await readToken(home, env));
   const merged: NodeJS.ProcessEnv = { ...env };
+  if (config.storage_provider === "local" && !env.CONTINUUM_STORAGE_PROVIDER && !env.CONTINUUM_API_URL && !env.CONTINUUM_SUPABASE_URL) {
+    merged.CONTINUUM_STORAGE_PROVIDER = "local";
+    merged.CONTINUUM_LOCAL_HOME = home;
+  }
+  if (resolved) merged.CONTINUUM_TOKEN = resolved;
+  if (merged.CONTINUUM_STORAGE_PROVIDER === "local") return merged;
   if(config.supabase_url && !env.CONTINUUM_API_URL && !env.CONTINUUM_SUPABASE_URL){merged.CONTINUUM_SUPABASE_URL=config.supabase_url;merged.CONTINUUM_SUPABASE_KEY=config.supabase_key;}
   if (resolved) merged.CONTINUUM_TOKEN = resolved;
   if (!merged.CONTINUUM_API_URL && !merged.CONTINUUM_SUPABASE_URL)
@@ -286,10 +293,28 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
   switch (command) {
     case '--version':return {version:JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8')).version};
     case 'configure-storage': {
+      const provider = takeOption(args, '--provider') || 'supabase';
+      const approved = takeFlag(args, '--approve');
+      const config = await readLocalConfig(ctx.home);
+      if (provider === 'local') {
+        if (!approved) throw Error('Use --approve to select local storage; existing cloud data will not be copied');
+        const { LocalStorage, localStoragePath } = await import('./localStorage.ts');
+        const storage = new LocalStorage(localStoragePath(ctx.home));
+        const token = 'ctm_' + randomBytes(32).toString('hex');
+        try {
+          const project = storage.createProject(takeOption(args, '--name') || 'Local project', token);
+          await writePrivate(statePaths(ctx.home).config, JSON.stringify({ storage_provider: 'local' }));
+          await writePrivate(statePaths(ctx.home).token, token);
+          await rm(statePaths(ctx.home).device, { force: true });
+          return { configured: true, provider: 'local', project_id: project, login_required: false, next: `continuum sync bind ${project}`, browser_bridge: false };
+        } finally { storage.close(); }
+      }
+      if (provider !== 'supabase') throw Error('Provider unavailable; no storage selection changed');
+      if (config.storage_provider === 'local' && !approved) throw Error('Use --approve to select Supabase; local data will not be copied');
       const url=takeOption(args,'--url');const key=takeOption(args,'--key');
       if(!url||!key)throw Error('Use configure-storage --url <Supabase URL> --key <publishable key>');
       createGateway({CONTINUUM_SUPABASE_URL:url,CONTINUUM_SUPABASE_KEY:key,CONTINUUM_TOKEN:'configuration-validation'});
-      const config=await readLocalConfig(ctx.home);delete config.api_url;config.supabase_url=url;config.supabase_key=key;
+      delete config.api_url;config.storage_provider='supabase';config.supabase_url=url;config.supabase_key=key;
       await writePrivate(statePaths(ctx.home).config,JSON.stringify(config));
       await rm(statePaths(ctx.home).token,{force:true});await rm(statePaths(ctx.home).device,{force:true});
       return {configured:true,login_required:true};

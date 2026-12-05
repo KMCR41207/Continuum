@@ -45,6 +45,16 @@ export class AgentError extends Error {
 
 /** Uses the publishable key, never service-role access. PostgreSQL checks the scoped token. */
 export function createGateway(env: NodeJS.ProcessEnv = process.env): AgentCall {
+  if (env.CONTINUUM_STORAGE_PROVIDER === "local") {
+    if (!env.CONTINUUM_TOKEN || !env.CONTINUUM_LOCAL_HOME) throw Error("Initialize local storage first");
+    return async (operation, args) => {
+      const { LocalStorage, localStoragePath } = await import("./localStorage.ts");
+      const storage = new LocalStorage(localStoragePath(env.CONTINUUM_LOCAL_HOME));
+      try { return await storage.call(env.CONTINUUM_TOKEN!)(operation, args); }
+      finally { storage.close(); }
+    };
+  }
+  if (env.CONTINUUM_STORAGE_PROVIDER && env.CONTINUUM_STORAGE_PROVIDER !== "supabase") throw Error("Storage provider is unavailable; no fallback performed");
   const requestTimeout = env.CONTINUUM_SYNC_HOOK_ACTIVE === "1" ? 5000 : 30000;
   if (env.CONTINUUM_API_URL) {
     const endpoint = new URL(env.CONTINUUM_API_URL);
