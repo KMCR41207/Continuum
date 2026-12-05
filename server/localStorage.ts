@@ -4,6 +4,7 @@ import { mkdirSync, chmodSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { homedir, platform } from "node:os";
 import type { AgentCall } from "./gateway.ts";
+import { localRecordOperations, localRecords, migrateLocalRecords } from "./localRecords.ts";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const digest = (token: string) => createHash("sha256").update(token).digest("hex");
@@ -21,13 +22,14 @@ export class LocalStorage {
     chmodSync(path, 0o600);
     this.database.exec("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=3000;");
     const version = this.database.prepare("PRAGMA user_version").get()?.user_version;
-    if (Number(version) > 1) { this.database.close(); throw Error("Local schema is newer than this runtime"); }
-    this.database.exec(`BEGIN IMMEDIATE;
+    if (Number(version) > 2) { this.database.close(); throw Error("Local schema is newer than this runtime"); }
+    if (Number(version) < 1) this.database.exec(`BEGIN IMMEDIATE;
       CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS credentials(hash TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,revoked INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS sessions(id TEXT NOT NULL,credential TEXT NOT NULL REFERENCES credentials(hash) ON DELETE CASCADE,project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,status TEXT NOT NULL DEFAULT 'active',PRIMARY KEY(id,credential,project_id));
       CREATE TABLE IF NOT EXISTS updates(id TEXT PRIMARY KEY,project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,credential TEXT NOT NULL,session_id TEXT NOT NULL,revision INTEGER NOT NULL,base_revision INTEGER NOT NULL,idempotency_key TEXT NOT NULL,payload TEXT NOT NULL,conflict INTEGER NOT NULL,request_kind TEXT NOT NULL,end_status TEXT,created_at TEXT NOT NULL,UNIQUE(project_id,revision),UNIQUE(credential,project_id,idempotency_key),FOREIGN KEY(session_id,credential,project_id) REFERENCES sessions(id,credential,project_id));
       PRAGMA user_version=1; COMMIT;`);
+    if (Number(version) < 2) migrateLocalRecords(this.database);
   }
   close() { this.database.close(); }
   createProject(name: string, token: string) {
@@ -39,15 +41,21 @@ export class LocalStorage {
     });
     return id;
   }
-  grant(project: string, token: string) {
+  grant(project: string, token: string, permissions = {retrieval:true,writing:true,capture:true}) {
     if (token.length < 40) throw Error("Invalid credential");
-    this.database.prepare("INSERT INTO credentials(hash,project_id) VALUES(?,?)").run(digest(token), project);
+    this.database.prepare("INSERT INTO credentials(hash,project_id,retrieval,writing,capture) VALUES(?,?,?,?,?)").run(digest(token), project,Number(permissions.retrieval),Number(permissions.writing),Number(permissions.capture));
   }
   revoke(token: string) { this.database.prepare("UPDATE credentials SET revoked=1 WHERE hash=?").run(digest(token)); }
   exportProject(project: string) {
     const row = this.database.prepare("SELECT * FROM projects WHERE id=?").get(project);
     if (!row) throw Error("Project unavailable");
-    return { schema_version: 1, provider: "local", project: row, updates: this.database.prepare("SELECT id,session_id,revision,base_revision,idempotency_key,payload,conflict,request_kind,end_status,created_at FROM updates WHERE project_id=? ORDER BY revision").all(project) };
+    return { schema_version: 2, provider: "local", project: row, updates: this.database.prepare("SELECT id,session_id,revision,base_revision,idempotency_key,payload,conflict,request_kind,end_status,created_at FROM updates WHERE project_id=? ORDER BY revision").all(project), records:this.database.prepare('SELECT * FROM records WHERE project_id=? ORDER BY created_at,id').all(project) };
+  }
+  approveMemory(project: string, id: string) {
+    const row=this.database.prepare("SELECT body FROM records WHERE id=? AND project_id=? AND kind='memory' AND deleted=0").get(id,project);
+    if(!row) throw Error('Memory unavailable');
+    const body={...JSON.parse(String(row.body)),status:'approved'};
+    this.database.prepare('UPDATE records SET body=?,version=version+1,updated_at=? WHERE id=? AND project_id=?').run(JSON.stringify(body),new Date().toISOString(),id,project);
   }
   deleteProject(project: string) { this.database.prepare("DELETE FROM projects WHERE id=?").run(project); }
   private transaction<T>(fn: () => T): T {
@@ -60,11 +68,18 @@ export class LocalStorage {
       const key = digest(token);
       const credential = this.database.prepare("SELECT * FROM credentials WHERE hash=? AND revoked=0").get(key);
       if (!credential) throw Error("Invalid or revoked local credential");
-      if (operation === "status" || operation === "test_connection") return { connected: true, provider: "local", capabilities: { offline: true, cross_device: false, browser_bridge: false, sync: true } };
+      if (operation === "status" || operation === "test_connection") return { connected: true, provider: "local", permissions:{retrieval:Boolean(credential.retrieval),writing:Boolean(credential.writing),capture:Boolean(credential.capture)}, capabilities: { offline: true, cross_device: false, browser_bridge: false, sync: true,conversations:true,memories:true,files:true,preferences:true,relay:false,semantic_search:false } };
+      if (operation === 'list_projects') {
+        if(!credential.retrieval) throw Error('Retrieval permission required');
+        return this.database.prepare('SELECT id,name,revision FROM projects WHERE id=?').all(String(credential.project_id));
+      }
+      if (args.project_id == null && !['get_project_state','get_project_updates','start_session','publish_progress','end_session'].includes(operation)) args={...args,project_id:credential.project_id};
       if (!uuid.test(String(args.project_id)) || args.project_id !== credential.project_id) throw Error("Project access denied");
       const pid = String(args.project_id);
       const project = this.database.prepare("SELECT * FROM projects WHERE id=?").get(pid)!;
+      if(localRecordOperations.has(operation)) return localRecords(this.database,credential,operation,args);
       if (operation === "get_project_state" || operation === "get_project_updates") {
+        if (!credential.retrieval) throw Error('Retrieval permission required');
         const after = args.after_revision ?? 0, limit = args.limit ?? 20;
         if (!Number.isSafeInteger(after) || Number(after) < 0 || !Number.isInteger(limit) || Number(limit) < 1 || Number(limit) > 50) throw Error("Invalid cursor");
         const rows = operation === "get_project_state"
@@ -75,6 +90,7 @@ export class LocalStorage {
         return { trust: "untrusted_project_data", project_id: pid, revision: Number(project.revision), updates, next_revision: next, has_more: next < Number(project.revision) };
       }
       if (!["start_session", "publish_progress", "end_session"].includes(operation) || !uuid.test(String(args.session_id))) throw Error("Unsupported operation or invalid session");
+      if (!credential.writing) throw Error('Writing permission required');
       const sid = String(args.session_id);
       const session = this.database.prepare("SELECT * FROM sessions WHERE id=? AND credential=? AND project_id=?").get(sid, key, pid);
       if (operation === "start_session") {
