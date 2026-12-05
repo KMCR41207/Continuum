@@ -268,7 +268,9 @@ Usage: continuum <command> [options]   (add --json for machine-readable output)
   mcp serve                    Run the MCP server on stdio (used by agents)
                                Requires CONTINUUM_TOKEN or \`continuum login\`
   --version                    Show runtime version (offline)
-  configure-storage --url URL --key PUBLIC_KEY  Select personal storage
+  configure-storage --url URL --key PUBLIC_KEY  Select personal Supabase storage
+  configure-storage --provider local --approve [--name NAME]  Create an offline project
+  storage export|delete --project UUID [--approve]  Export or delete local project
   setup-ide --approve [--hooks codex,cursor]  Install project adapters
   projects                     List projects this token can access
   sync bind|start|pull|state|publish|end|flush|evidence  Versioned project synchronization
@@ -283,7 +285,7 @@ Token: CONTINUUM_TOKEN or ~/.continuum/token. API: CONTINUUM_API_URL or
 ~/.continuum/config.json (default http://127.0.0.1:3101).`;
 
 /** Commands that run without a stored token or device. */
-const LOCAL_COMMANDS = new Set(["--version", "configure-storage", "setup-ide", "sync", "help", "--help", "-h", "login", "logout", "mcp", "diagnose", "diagnostics"]);
+const LOCAL_COMMANDS = new Set(["--version", "storage", "configure-storage", "setup-ide", "sync", "help", "--help", "-h", "login", "logout", "mcp", "diagnose", "diagnostics"]);
 
 export async function runCommand(argv: string[], context: AgentCall | Partial<CliContext>): Promise<unknown> {
   const ctx = toContext(context);
@@ -291,6 +293,24 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
   const command = args.shift();
   const { call } = ctx;
   switch (command) {
+    case 'storage': {
+      const action = args.shift();
+      const project = takeOption(args, '--project');
+      const config = await readLocalConfig(ctx.home);
+      if (config.storage_provider !== 'local' || !project || !UUID.test(project)) throw Error('Local storage requires --project UUID');
+      const { LocalStorage, localStoragePath } = await import('./localStorage.ts');
+      const token = await readToken(ctx.home, ctx.env);
+      if (!token) throw Error('Local credential missing');
+      const storage = new LocalStorage(localStoragePath(ctx.home));
+      try {
+        await storage.call(token)('get_project_state', { project_id: project });
+        if (action === 'export') return storage.exportProject(project);
+        if (action === 'delete' && takeFlag(args, '--approve')) {
+          storage.deleteProject(project); return { deleted: true, project_id: project };
+        }
+        throw Error('Use storage export --project UUID or storage delete --project UUID --approve');
+      } finally { storage.close(); }
+    }
     case '--version':return {version:JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8')).version};
     case 'configure-storage': {
       const provider = takeOption(args, '--provider') || 'supabase';

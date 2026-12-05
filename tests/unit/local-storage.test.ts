@@ -5,6 +5,9 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { LocalStorage, localStoragePath } from '../../server/localStorage';
 import { createGateway } from '../../server/gateway';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { runCommand, gatewayEnv } from '../../server/cli';
 const dirs: string[] = [], stores: LocalStorage[] = [];
 afterEach(() => { for (const s of stores.splice(0)) s.close(); for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
 function setup() {
@@ -51,4 +54,31 @@ it('uses WAL, foreign keys, finite busy timeout and the selected local gateway w
   const call = createGateway({ CONTINUUM_STORAGE_PROVIDER: 'local', CONTINUUM_LOCAL_HOME: dir, CONTINUUM_TOKEN: token });
   expect(await call('get_project_state', { project_id })).toMatchObject({ revision: 0 });
   expect(() => createGateway({ CONTINUUM_STORAGE_PROVIDER: 'drive' })).toThrow(/unavailable/);
+});
+it('serializes independent process publications and retains both stale updates', async () => {
+  const { path, token, project_id, call } = setup();
+  const script = `import { LocalStorage } from ${JSON.stringify(new URL('../../server/localStorage.ts', import.meta.url).href)};
+    const s = new LocalStorage(process.argv[1]);
+    try { const call=s.call(process.argv[2]), project_id=process.argv[3], session_id=process.argv[4];
+    await call('start_session',{project_id,session_id});
+    console.log(JSON.stringify(await call('publish_progress',{project_id,session_id,base_revision:0,idempotency_key:process.argv[5],progress:{summary:'Independent process'}})));
+    } finally { s.close(); }`;
+  const results = await Promise.all([0,1].map(() => promisify(execFile)(process.execPath, ['--input-type=module','--eval',script,path,token,project_id,randomUUID(),randomUUID()], { windowsHide:true })));
+  const acks = results.map(r => JSON.parse(r.stdout));
+  expect(acks.map(a => a.revision).sort()).toEqual([1,2]);
+  expect(acks.filter(a => a.conflict)).toHaveLength(1);
+  expect(await call('get_project_state', { project_id })).toMatchObject({ revision: 2 });
+});
+it('initializes and binds through the existing CLI with no hosted account credentials', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'continuum-cli-local-')); dirs.push(dir);
+  const context = { home: dir, cwd: dir, env: {}, call: async () => ({}) };
+  await expect(runCommand(['configure-storage','--provider','local'],context)).rejects.toThrow(/approve/);
+  const result = await runCommand(['configure-storage','--provider','local','--approve'],context) as any;
+  expect(result).toMatchObject({ provider:'local', login_required:false });
+  const env = await gatewayEnv(dir, {});
+  expect(env.CONTINUUM_API_URL).toBeUndefined();
+  const call = createGateway(env);
+  await runCommand(['sync','bind',result.project_id],{...context,call});
+  expect(await runCommand(['sync','start'],{...context,call})).toBeDefined();
+  expect(await runCommand(['storage','export','--project',result.project_id],{...context,call})).toMatchObject({ provider:'local' });
 });
