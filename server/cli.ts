@@ -271,6 +271,8 @@ Usage: continuum <command> [options]   (add --json for machine-readable output)
   configure-storage --url URL --key PUBLIC_KEY  Select personal Supabase storage
   configure-storage --provider local --approve [--name NAME]  Create an offline project
   storage export|delete --project UUID [--approve]  Export or delete local project
+  storage bridge --project UUID --origin ORIGIN --approve  Pair a local browser client
+  storage clients|revoke|approve-memory --project UUID [--id ID] [--approve]
   setup-ide --approve [--hooks codex,cursor]  Install project adapters
   projects                     List projects this token can access
   sync bind|start|pull|state|publish|end|flush|evidence  Versioned project synchronization
@@ -304,6 +306,21 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
       const storage = new LocalStorage(localStoragePath(ctx.home));
       try {
         await storage.call(token)('get_project_state', { project_id: project });
+        if (action === 'bridge') {
+          if(!takeFlag(args,'--approve')) throw Error('Approve this client origin and project with --approve');
+          const origin=takeOption(args,'--origin');if(!origin)throw Error('--origin is required');
+          const {startLocalBridge}=await import('./localBridge.ts');
+          const bridge=await startLocalBridge({path:localStoragePath(ctx.home),project,ownerToken:token,origin,permissions:{retrieval:true,capture:takeFlag(args,'--capture'),writing:takeFlag(args,'--write')}});
+          const stop=()=>bridge.server.close();process.once('SIGINT',stop);process.once('SIGTERM',stop);
+          return {provider:'local',url:bridge.url,project_id:project,origin,pairing_code:bridge.pairCode,expires_at:bridge.expires_at,note:'Private one-use pairing code. Keep this process running. No hosted data upload.'};
+        }
+        if(action==='approve-memory'&&takeFlag(args,'--approve')){const id=takeOption(args,'--id');if(!id)throw Error('--id is required');storage.approveMemory(project,id);return {approved:true,id};}
+        if(action==='clients')return storage.database.prepare('SELECT hash AS id,retrieval,writing,capture,revoked FROM credentials WHERE project_id=?').all(project);
+        if(action==='revoke'&&takeFlag(args,'--approve')){
+          const id=takeOption(args,'--id');if(!id||!/^[a-f0-9]{64}$/.test(id))throw Error('Credential ID required');
+          const result=storage.database.prepare('UPDATE credentials SET revoked=1 WHERE hash=? AND project_id=?').run(id,project);
+          return {revoked:result.changes===1,id};
+        }
         if (action === 'export') return storage.exportProject(project);
         if (action === 'delete' && takeFlag(args, '--approve')) {
           storage.deleteProject(project); return { deleted: true, project_id: project };

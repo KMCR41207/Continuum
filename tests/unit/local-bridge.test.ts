@@ -1,0 +1,27 @@
+import {it,expect} from 'vitest';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {join} from 'node:path';import {tmpdir} from 'node:os';
+import {LocalStorage} from '../../server/localStorage';
+import {startLocalBridge} from '../../server/localBridge';
+import {request} from 'node:http';
+it('pairs once and rejects wrong hosts origins auth arbitrary files and revoked clients',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'continuum-bridge-')),path=join(dir,'db.sqlite'),owner='a'.repeat(64),s=new LocalStorage(path),project=s.createProject('Bridge',owner),origin='https://continuum-omega-gold.vercel.app';
+ const b=await startLocalBridge({path,project,ownerToken:owner,origin,port:0,permissions:{retrieval:true,capture:true,writing:false}});
+ try{
+ const post=(route:string,body:unknown,headers:Record<string,string>={})=>fetch(b.url+route,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json',...headers},body:JSON.stringify(body)});
+ expect((await post('/api/v1/agent/status',{})).status).toBe(401);
+ expect((await post('/api/v1/pair',{code:b.pairCode},{Origin:'https://evil.example'})).status).toBe(403);
+ expect((await post('/api/v1/pair',{code:'wrong'})).status).toBe(401);
+ const paired=await post('/api/v1/pair',{code:b.pairCode});expect(paired.status).toBe(200);const {token}=await paired.json() as any;
+ expect((await post('/api/v1/pair',{code:b.pairCode})).status).toBe(401);
+ const auth={Authorization:`Bearer ${token}`};
+ expect(await (await post('/api/v1/agent/status',{},auth)).json()).toMatchObject({provider:'local',connected:true});
+ expect((await post('/api/v1/agent/save_memory',{content:'No write'},auth)).status).toBe(400);
+ const wrongHost=await new Promise<number>((resolve,reject)=>{const r=request(b.url+'/api/v1/agent/get_project_state',{method:'POST',headers:{Host:'evil.example',Origin:origin,...auth,'Content-Type':'application/json'}},res=>{res.resume();resolve(res.statusCode!);});r.on('error',reject);r.end(JSON.stringify({project_id:project}));});
+ expect(wrongHost).toBe(403);
+ expect((await post('/api/v1/agent/read_file',{path:'C:/private'},auth)).status).toBe(404);
+ const captured=await post('/api/v1/agent/capture_conversation',{project_id:project,conversation:{title:'Bridge',platform:'test',messages:[{role:'user',content:'Hello'}]}},auth);
+ expect(captured.status).toBe(200);expect(await captured.json()).toMatchObject({persisted:true});
+ s.revoke(token);expect((await post('/api/v1/agent/status',{},auth)).status).toBe(400);
+ }finally{await new Promise<void>((resolve,reject)=>b.server.close(e=>e?reject(e):resolve()));s.close();rmSync(dir,{recursive:true,force:true});}
+});
