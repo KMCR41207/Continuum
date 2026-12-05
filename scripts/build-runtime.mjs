@@ -14,6 +14,7 @@ async function compile(path){
 await compile('server/cli.ts');await compile('server/kiro-mcp.ts');
 await mkdir(join(out,'scripts'),{recursive:true});
 for(const file of ['project-sync-hook.mjs','setup-project-sync.mjs'])await writeFile(join(out,'scripts',file),(await readFile(join('scripts',file),'utf8')).replaceAll('server/cli.ts','server/cli.js'));
+await copyFile('scripts/drive-credential-store.ps1',join(out,'scripts','drive-credential-store.ps1'));
 const dependencies={};for(const k of ['@modelcontextprotocol/client','@modelcontextprotocol/server','zod'])dependencies[k]=JSON.parse(await readFile(join('node_modules',k,'package.json'),'utf8')).version;
 await writeFile(join(out,'package.json'),JSON.stringify({name:'@manicharan.reddy/continuum',version:'0.3.0',description:'Scoped Continuum CLI and MCP synchronization',type:'module',license:'SEE LICENSE IN LICENSE.md',bin:{continuum:'server/cli.js'},engines:{node:'>=22.16.0'},files:['server','src','scripts','README.md','LICENSE.md','THIRD_PARTY_NOTICES.md'],dependencies,publishConfig:{access:'public'},repository:{type:'git',url:'https://github.com/KMCR41207/Continuum.git'}},null,2));
 await copyFile('docs/npm-README.md',join(out,'README.md'));

@@ -1,0 +1,29 @@
+import {it,expect} from 'vitest';
+import {DriveOAuth,driveScope,parseDesktopClient} from '../../server/driveOAuth';
+import type {CredentialStore} from '../../server/driveCredentials';
+const client={client_id:'qa.apps.googleusercontent.com',client_secret:'fixture-not-a-credential'};
+function memoryStore(){let value:string|null=null;return {get:async()=>value,set:async(_account:string,v:string)=>{value=v;},delete:async()=>{value=null;}} satisfies CredentialStore;}
+it('uses desktop PKCE random state loopback and only appdata, then refreshes and revokes',async()=>{
+ const store=memoryStore();let requests=0;
+ const fetcher=async(input:any,options:any)=>{
+  const url=String(input);if(url.includes('/about?'))return Response.json({user:{permissionId:'fixture-account'}});
+  if(url.endsWith('/revoke'))return new Response('',{status:200});
+  requests++;const body=new URLSearchParams(options.body);
+  if(body.get('grant_type')==='authorization_code'){expect(body.get('code_verifier')?.length).toBeGreaterThan(40);expect(body.get('code')).toBe('fixture-code');}
+  return Response.json({access_token:'fixture-access',refresh_token:'fixture-refresh',expires_in:3600,scope:driveScope});
+ };
+ const oauth=new DriveOAuth(store,'qa',fetcher as typeof fetch);
+ expect(await oauth.authorize(client,async href=>{
+  const url=new URL(href);expect(url.origin).toBe('https://accounts.google.com');expect(url.searchParams.get('scope')).toBe(driveScope);expect(url.searchParams.get('code_challenge_method')).toBe('S256');expect(url.searchParams.has('client_secret')).toBe(false);
+  const callback=new URL(url.searchParams.get('redirect_uri')!);expect(callback.hostname).toBe('127.0.0.1');callback.search=new URLSearchParams({code:'fixture-code',state:'wrong'}).toString();expect((await fetch(callback)).status).toBe(403);
+  callback.searchParams.set('state',url.searchParams.get('state')!);expect((await fetch(callback)).status).toBe(200);return true;
+ })).toEqual({connected:true,account_id:'fixture-account',scope:driveScope});
+ const stored=await oauth.credentials();await store.set('qa',JSON.stringify({...stored,expires_at:0}));
+ expect(await oauth.accessToken()).toBe('fixture-access');expect(requests).toBe(2);
+ expect(await oauth.disconnect()).toEqual({disconnected:true,revoked:true});expect(await store.get('qa')).toBe(null);
+});
+it('rejects web client configuration, denied browser startup and broader scopes',async()=>{
+ expect(()=>parseDesktopClient({web:client})).toThrow(/Desktop/);
+ expect(parseDesktopClient({installed:client})).toEqual(client);
+ const oauth=new DriveOAuth(memoryStore(),'qa');await expect(oauth.authorize(client,async()=>false)).rejects.toThrow(/browser/);
+});

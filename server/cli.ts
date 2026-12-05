@@ -288,7 +288,7 @@ Token: CONTINUUM_TOKEN or ~/.continuum/token. API: CONTINUUM_API_URL or
 ~/.continuum/config.json (default http://127.0.0.1:3101).`;
 
 /** Commands that run without a stored token or device. */
-const LOCAL_COMMANDS = new Set(["--version", "storage", "configure-storage", "setup-ide", "sync", "help", "--help", "-h", "login", "logout", "mcp", "diagnose", "diagnostics"]);
+const LOCAL_COMMANDS = new Set(["--version", "drive", "storage", "configure-storage", "setup-ide", "sync", "help", "--help", "-h", "login", "logout", "mcp", "diagnose", "diagnostics"]);
 
 export async function runCommand(argv: string[], context: AgentCall | Partial<CliContext>): Promise<unknown> {
   const ctx = toContext(context);
@@ -296,6 +296,33 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
   const command = args.shift();
   const { call } = ctx;
   switch (command) {
+    case 'drive': {
+      const action=args.shift(),profile=takeOption(args,'--profile')||'default';
+      if(!/^[a-zA-Z0-9_-]{1,100}$/.test(profile))throw Error('Invalid Drive profile');
+      const {DriveOAuth,parseDesktopClient}=await import('./driveOAuth.ts');
+      const {osDriveCredentials}=await import('./driveCredentials.ts');
+      const oauth=new DriveOAuth(osDriveCredentials(),profile);
+      const metadataPath=join(statePaths(ctx.home).dir,'drive',profile+'.json');
+      const metadata=await readJson<{account_id:string;scope:string;connected:boolean}>(metadataPath);
+      if(action==='connect'){
+        const clientPath=takeOption(args,'--client-file');if(!clientPath)throw Error('Provide the private Continuum Desktop OAuth JSON with --client-file');
+        if((await stat(clientPath)).size>16000)throw Error('OAuth configuration is too large');
+        const client=parseDesktopClient(JSON.parse(await readFile(clientPath,'utf8')));
+        const result=await oauth.authorize(client,ctx.openUrl,metadata?.account_id);
+        await writePrivate(metadataPath,JSON.stringify(result));
+        return {connected:true,account_id:result.account_id,scope:result.scope,profile,storage:'OS credential store',drive_sync_ready:false};
+      }
+      if(action==='status'){
+        if(!metadata?.connected)return {connected:false,profile};
+        const credential=await oauth.credentials();
+        return {connected:true,account_id:credential.account_id,scope:credential.scope,expires_at:new Date(credential.expires_at).toISOString(),profile};
+      }
+      if(action==='disconnect'){
+        if(!takeFlag(args,'--approve'))throw Error('Use --approve to revoke this Drive profile');
+        const result=await oauth.disconnect();await writePrivate(metadataPath,JSON.stringify({...metadata,connected:false}));return result;
+      }
+      throw Error('Use drive connect --client-file PRIVATE_JSON | status | disconnect --approve [--profile NAME]');
+    }
     case 'storage': {
       const action = args.shift();
       const project = takeOption(args, '--project');
