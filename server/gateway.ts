@@ -45,6 +45,22 @@ export class AgentError extends Error {
 
 /** Uses the publishable key, never service-role access. PostgreSQL checks the scoped token. */
 export function createGateway(env: NodeJS.ProcessEnv = process.env): AgentCall {
+  if(env.CONTINUUM_ROUTING_HOME){
+    const home=env.CONTINUUM_ROUTING_HOME;
+    const fallback={...env};delete fallback.CONTINUUM_ROUTING_HOME;
+    return async(operation,args={})=>{
+      const project=args.project_id??env.CONTINUUM_BOUND_PROJECT;
+      if(typeof project==='string'){
+        const {readBinding,bindingEnvironment}=await import('./storageBindings.ts');
+        const binding=readBinding(home,project);
+        if(binding){
+          const target=bindingEnvironment(home,binding);target.CONTINUUM_SYNC_HOOK_ACTIVE=env.CONTINUUM_SYNC_HOOK_ACTIVE;
+          return createGateway(target)(operation,args);
+        }
+      }
+      return createGateway(fallback)(operation,args);
+    };
+  }
   if (env.CONTINUUM_STORAGE_PROVIDER === "local") {
     if (!env.CONTINUUM_TOKEN || !env.CONTINUUM_LOCAL_HOME) throw Error("Initialize local storage first");
     return async (operation, args) => {

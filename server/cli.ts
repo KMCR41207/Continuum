@@ -70,6 +70,7 @@ export async function gatewayEnv(home: string, env: NodeJS.ProcessEnv, token?: s
   const config = await readLocalConfig(home);
   const resolved = token ?? (await readToken(home, env));
   const merged: NodeJS.ProcessEnv = { ...env };
+  merged.CONTINUUM_ROUTING_HOME=home;
   if (config.storage_provider === "local" && !env.CONTINUUM_STORAGE_PROVIDER && !env.CONTINUUM_API_URL && !env.CONTINUUM_SUPABASE_URL) {
     merged.CONTINUUM_STORAGE_PROVIDER = "local";
     merged.CONTINUUM_LOCAL_HOME = home;
@@ -299,9 +300,12 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
       const action = args.shift();
       const project = takeOption(args, '--project');
       const config = await readLocalConfig(ctx.home);
-      if (config.storage_provider !== 'local' || !project || !UUID.test(project)) throw Error('Local storage requires --project UUID');
+      if (!project || !UUID.test(project)) throw Error('Local storage requires --project UUID');
+      const {readBinding}=await import('./storageBindings.ts');
+      const binding=readBinding(ctx.home,project);
+      if(binding?binding.provider!=='local':config.storage_provider!=='local')throw Error('Project is not configured for local storage');
       const { LocalStorage, localStoragePath } = await import('./localStorage.ts');
-      const token = await readToken(ctx.home, ctx.env);
+      const token = binding?.token ?? await readToken(ctx.home, ctx.env);
       if (!token) throw Error('Local credential missing');
       const storage = new LocalStorage(localStoragePath(ctx.home));
       try {
@@ -340,6 +344,8 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
         const token = 'ctm_' + randomBytes(32).toString('hex');
         try {
           const project = storage.createProject(takeOption(args, '--name') || 'Local project', token);
+          const {bindStorage}=await import('./storageBindings.ts');
+          bindStorage(ctx.home,project,{provider:'local',token});
           await writePrivate(statePaths(ctx.home).config, JSON.stringify({ storage_provider: 'local' }));
           await writePrivate(statePaths(ctx.home).token, token);
           await rm(statePaths(ctx.home).device, { force: true });
@@ -683,13 +689,18 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env,
   const json = takeFlag(args, "--json");
   const [command, sub] = args;
   const genv = await gatewayEnv(home, env);
+  const bound=findProjectConfig(process.cwd())?.config.project;
+  if(bound&&UUID.test(bound))genv.CONTINUUM_BOUND_PROJECT=bound;
   const lazyCall: AgentCall = (operation, payload) => createGateway(genv)(operation, payload);
   const ctx = toContext({
     call: lazyCall,
     home,
     env: genv,
-    gatewayFor: (token, apiUrl) => (operation, payload) =>
-      createGateway({ ...genv, CONTINUUM_TOKEN: token, ...(apiUrl ? { CONTINUUM_API_URL: apiUrl } : {}) })(operation, payload),
+    gatewayFor: (token, apiUrl) => (operation, payload) => {
+      const destination:NodeJS.ProcessEnv={...genv,CONTINUUM_TOKEN:token,...(apiUrl?{CONTINUUM_API_URL:apiUrl}:{})};
+      delete destination.CONTINUUM_ROUTING_HOME;
+      return createGateway(destination)(operation,payload);
+    },
   });
   if (command === "mcp" && (sub === "serve" || sub === undefined)) {
     if (!genv.CONTINUUM_TOKEN) {

@@ -1,0 +1,21 @@
+import { readFileSync,writeFileSync,mkdirSync,existsSync } from 'node:fs';
+import {join} from 'node:path';
+export type StorageBinding={provider:'local'|'supabase';token:string;supabase_url?:string;supabase_key?:string;api_url?:string};
+const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+function path(home:string,id:string){if(!uuid.test(id))throw Error('Invalid project UUID');return join(home,'.continuum','projects',id.toLowerCase()+'.json');}
+export function readBinding(home:string,id:string):StorageBinding|null{
+ const file=path(home,id);if(!existsSync(file))return null;
+ const binding=JSON.parse(readFileSync(file,'utf8'));
+ if(!binding||!['local','supabase'].includes(binding.provider)||!/^ctm_[a-f0-9]{64}$/.test(binding.token))throw Error('Invalid canonical storage binding; no fallback');
+ return binding;
+}
+export function bindStorage(home:string,id:string,binding:StorageBinding){
+ const previous=readBinding(home,id);
+ if(previous && JSON.stringify(previous)!==JSON.stringify(binding))throw Error('Project already has canonical storage. Explicit verified migration is required.');
+ const file=path(home,id);mkdirSync(join(home,'.continuum','projects'),{recursive:true,mode:0o700});
+ // Exclusive creation prevents two competing initial bindings from overwriting each other.
+ if(!previous)writeFileSync(file,JSON.stringify(binding),{mode:0o600,flag:'wx'});
+}
+export function bindingEnvironment(home:string,binding:StorageBinding):NodeJS.ProcessEnv{
+ return binding.provider==='local'?{CONTINUUM_STORAGE_PROVIDER:'local',CONTINUUM_LOCAL_HOME:home,CONTINUUM_TOKEN:binding.token}:{CONTINUUM_TOKEN:binding.token,CONTINUUM_SUPABASE_URL:binding.supabase_url,CONTINUUM_SUPABASE_KEY:binding.supabase_key,CONTINUUM_API_URL:binding.api_url};
+}

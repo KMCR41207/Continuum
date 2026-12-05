@@ -88,6 +88,12 @@ export async function projectSync(argv: string[], ctx: CliContext) {
   if (action === "bind") {
     await heartbeat(ctx);
     await ctx.call("get_project_state", { project_id: project });
+    const {readBinding,bindStorage}=await import('./storageBindings.ts');
+    if(!readBinding(ctx.home,project)){
+      const token=await readToken(ctx.home,ctx.env);if(!token)throw Error('Project credential missing');
+      const destination=await gatewayEnv(ctx.home,ctx.env,token);
+      bindStorage(ctx.home,project,destination.CONTINUUM_STORAGE_PROVIDER==='local'?{provider:'local',token}:{provider:'supabase',token,supabase_url:destination.CONTINUUM_SUPABASE_URL,supabase_key:destination.CONTINUUM_SUPABASE_KEY,api_url:destination.CONTINUUM_API_URL});
+    }
     await writeFile(
       localFile,
       local.replace(/^project:.*\r?\n?/im, "") + `\nproject: ${project}\n`,
@@ -100,9 +106,11 @@ export async function projectSync(argv: string[], ctx: CliContext) {
     };
   }
   if (action === "evidence") return gitEvidence(root);
-  const token = await readToken(ctx.home, ctx.env);
+  const {readBinding,bindingEnvironment}=await import('./storageBindings.ts');
+  const binding=readBinding(ctx.home,project);
+  const token = binding?.token ?? await readToken(ctx.home, ctx.env);
   if (!token) throw Error("Run continuum login first");
-  const env = await gatewayEnv(ctx.home, ctx.env, token);
+  const env = binding ? bindingEnvironment(ctx.home,binding) : await gatewayEnv(ctx.home, ctx.env, token);
   // Destination + credential + project + repository + agent isolate all private state.
   const key = createHash("sha256")
     .update(
