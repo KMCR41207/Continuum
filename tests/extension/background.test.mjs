@@ -374,7 +374,7 @@ test("captureFiles explicitly on: attachment references are uploaded, data: URLs
   resetRequests();
   fetchShouldFail = false;
   state = baseState();
-  delete state.captureFiles;
+  state.captureFiles = true; // Explicit opt-in replaces the deliberately removed default.
   await send(withFiles("files-on"));
   const sent = requests.at(-1).body.conversation.messages;
   assert.deepEqual(sent[0].attachments, [
