@@ -12,10 +12,12 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: "pnpm dev --port 5174 --strictPort",
+    command: "npm run build && node node_modules/vite/bin/vite.js preview --configLoader runner --host 127.0.0.1 --port 5174 --strictPort",
     url: "http://127.0.0.1:5174",
     reuseExistingServer: false,
     env: {
+      VITE_PERSONAL_STORAGE: "false",
+      VITE_BACKEND_MODE: "hosted",
       VITE_SUPABASE_URL: "https://continuum-test.supabase.co",
       VITE_SUPABASE_ANON_KEY: "browser-test-public-key",
     },

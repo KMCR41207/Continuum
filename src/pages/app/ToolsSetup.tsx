@@ -69,7 +69,7 @@ const guides: ToolGuide[] = [
       {
         title: "Connect the extension",
         description:
-          "Open extension Settings. For personal storage, enter your Supabase URL and public key plus the capture token. Set the Continuum website address separately, test the connection, select the project and enable your providers. Settings save automatically. Keep Auto capture on and capture unpaused.",
+          "Open extension Settings. For personal storage, enter your Supabase URL and public key plus the capture token. Set the Continuum website address separately and test the connection. Select your destination and each provider, choose whether to include attachment names and links, and choose automatic or manual capture. Finally review the data and destination summary and explicitly authorize capture. Capture defaults off, and updates require reconfirmation. Settings save automatically.",
       },
       {
         title: "Capture and confirm",
@@ -82,7 +82,7 @@ const guides: ToolGuide[] = [
       },
     ],
     checks: [
-      "The extension reports Connected",
+      "The extension reports Authenticated; last capture succeeds separately",
       "The correct destination project is selected",
       "A captured chat appears in Conversations",
       "Adding a message updates the existing chat instead of creating a duplicate",

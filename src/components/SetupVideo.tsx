@@ -8,7 +8,7 @@ export const setupTutorials = [
       'Download and extract the Chrome/Edge ZIP. Open your browser Extensions page, enable Developer mode and choose Load unpacked.',
       'Create a connection with Capture. The current project picker also needs Retrieval; grant only your destination project, leave Writing and global access off and restrict conversation history.',
       'Open extension Settings. For personal storage, enter your own Supabase URL, public key and scoped capture token. Set the Continuum website address separately.',
-      'Test the connection, select the project, enable the providers you use and keep Auto capture on with capture unpaused. Settings save automatically.',
+      'The recording shows an earlier consent flow. In the updated source version, capture defaults off: test the connection, choose the destination and each provider, select optional attachment metadata and automatic capture, then explicitly authorize the displayed capture summary. Updates require reconfirmation. Settings save automatically.',
       'Open a saved supported chat. Verify it appears in Conversations and later messages update the same conversation.',
     ],
   },

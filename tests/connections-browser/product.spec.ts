@@ -375,7 +375,8 @@ test("tools setup separates extension, MCP, and connector instructions", async (
       timeout: 30_000,
     },
   );
-  await expect(page.getByRole("tabpanel")).toContainText("Build the extension");
+  // Distribution intentionally changed from a source build to versioned downloads.
+  await expect(page.getByRole("tabpanel")).toContainText("Download the extension");
 
   await page.getByRole("tab", { name: /MCP for IDEs/ }).click();
   await expect(page).toHaveURL(/\/app\/tools\?tool=mcp$/);
