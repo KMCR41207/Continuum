@@ -56,11 +56,12 @@
     "vitest": "latest"
   },
   "overrides": {
-    "cross-spawn": "7.1.0"
+    "cross-spawn": "7.1.1"
   },
   "pnpm": {
     "overrides": {
-      "cross-spawn": "7.1.0"
+      "cross-spawn": "7.1.1"
     }
   }
 }
+
