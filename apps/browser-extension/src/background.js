@@ -285,8 +285,11 @@ async function resetStorageAccess() {
     /* unsupported or rejected: the default access level already applies */
   }
 }
-api.runtime.onInstalled.addListener(resetStorageAccess);
-api.runtime.onInstalled.addListener(() => restoreChatTabs().catch(error =>
-  console.warn("[Continuum] Could not reconnect open chat tabs:", error.message)));
+api.runtime.onInstalled.addListener(async details => {
+  if(details?.reason === 'update')await save({consent:false,consentRevision:0,chatgpt:false,claude:false,auto:false,captureFiles:false,
+    queueNotice:'Extension updated. Review the captured data, destination and providers in Settings and authorize capture again.'});
+  await resetStorageAccess();
+  await restoreChatTabs().catch(error=>console.warn('[Continuum] Could not reconnect open chat tabs:',error.message));
+});
 // Also repair older installs that exposed storage to content scripts.
 void resetStorageAccess();
