@@ -58,13 +58,16 @@ export class LocalStorage {
     this.database.prepare('UPDATE records SET body=?,version=version+1,updated_at=? WHERE id=? AND project_id=?').run(JSON.stringify(body),new Date().toISOString(),id,project);
   }
   deleteProject(project: string) { this.database.prepare("DELETE FROM projects WHERE id=?").run(project); }
-  private transaction<T>(fn: () => T): T {
+  transaction<T>(fn: () => T): T {
     this.database.exec("BEGIN IMMEDIATE");
     try { const value = fn(); this.database.exec("COMMIT"); return value; }
     catch (error) { this.database.exec("ROLLBACK"); throw error; }
   }
   call(token: string): AgentCall {
-    return async (operation, args = {}) => this.transaction(() => {
+    return async (operation, args = {}) => this.invoke(token,operation,args);
+  }
+  invoke(token:string,operation:string,args:Record<string,unknown>={},transactional=true):unknown {
+    const perform=() => {
       const key = digest(token);
       const credential = this.database.prepare("SELECT * FROM credentials WHERE hash=? AND revoked=0").get(key);
       if (!credential) throw Error("Invalid or revoked local credential");
@@ -113,6 +116,7 @@ export class LocalStorage {
       this.database.prepare("UPDATE projects SET revision=? WHERE id=?").run(revision,pid);
       if (status) this.database.prepare("UPDATE sessions SET status=? WHERE id=? AND credential=? AND project_id=?").run(String(status),sid,key,pid);
       return { persisted: true, id, revision, conflict };
-    });
+    };
+    return transactional?this.transaction(perform):perform();
   }
 }
