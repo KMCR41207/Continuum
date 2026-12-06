@@ -16,7 +16,7 @@ function session(id: string) {
     },
   };
 }
-async function fixture(page: Page, schemaVersion = 20) {
+async function fixture(page: Page, schemaVersion = 20, syncVersion: number | null = 21) {
   const accountWrites: string[] = [],
     personalCalls: string[] = [];
   await page.addInitScript(
@@ -39,7 +39,7 @@ async function fixture(page: Page, schemaVersion = 20) {
     if (url.includes("/token")) data = session(personalUser);
     if (url.includes("/user")) data = session(personalUser).user;
     if (url.includes("personal_storage_status"))
-      data = { schema_version: schemaVersion, compatible: schemaVersion === 20 };
+      data = { schema_version: schemaVersion, compatible: schemaVersion === 20, sync_schema_version: syncVersion };
     if (url.includes("/workspaces"))
       data = [
         {
