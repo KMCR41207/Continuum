@@ -1,0 +1,41 @@
+import {afterEach,expect,it} from 'vitest';
+import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {randomUUID} from 'node:crypto';
+import {LocalStorage} from '../../server/localStorage';
+import {restoreLocalBackup} from '../../server/localRestore';
+import {runCommand} from '../../server/cli';
+import {createGateway} from '../../server/gateway';
+const dirs:string[]=[],stores:LocalStorage[]=[];
+afterEach(()=>{for(const store of stores.splice(0))store.close();for(const dir of dirs.splice(0))rmSync(dir,{recursive:true,force:true});});
+function setup(){const dir=mkdtempSync(join(tmpdir(),'continuum-restore-'));dirs.push(dir);const storage=new LocalStorage(join(dir,'db.sqlite'));stores.push(storage);return {dir,storage};}
+it('restores records and progress with stable identities and fresh credentials through the CLI',async()=>{
+ const {dir,storage}=setup(),token='a'.repeat(64),project_id=storage.createProject('Backup QA',token),call=storage.call(token),session_id=randomUUID();
+ const memory=await call('save_memory',{project_id,content:'Keep this decision'}) as any;storage.approveMemory(project_id,memory.id);
+ const file=await call('save_project_file',{project_id,name:'qa.txt',base64:Buffer.from('Evidence').toString('base64')}) as any;
+ await call('start_session',{project_id,session_id});await call('publish_progress',{project_id,session_id,base_revision:0,idempotency_key:randomUUID(),progress:{summary:'Before backup'}});
+ const exported=storage.exportProject(project_id),backupPath=join(dir,'private-backup.json');writeFileSync(backupPath,JSON.stringify(exported));
+ const clean=setup().dir,ctx={home:clean,cwd:clean,env:{},call:async()=>({})};
+ await expect(runCommand(['storage','restore','--file',backupPath],ctx)).rejects.toThrow(/approve/);
+ expect(await runCommand(['storage','restore','--file',backupPath,'--approve'],ctx)).toMatchObject({restored:true,records:2,updates:1,credentials_restored:false});
+ const gateway=createGateway({CONTINUUM_ROUTING_HOME:clean});
+ expect(await gateway('recall_memory',{project_id,id:memory.id})).toMatchObject({content:'Keep this decision',status:'approved'});
+ expect(await gateway('get_project_file',{project_id,id:file.id})).toMatchObject({size:8});
+ expect(await gateway('get_project_state',{project_id})).toMatchObject({revision:1});
+ await expect(runCommand(['storage','restore','--file',backupPath,'--approve'],ctx)).rejects.toThrow(/existing canonical/);
+ expect(await call('get_project_state',{project_id})).toMatchObject({revision:1});
+});
+it('rejects cross-project records and rolls back identity collisions without changing existing data',async()=>{
+ const source=setup().storage,target=setup().storage,project_id=source.createProject('Source','a'.repeat(64));
+ await source.call('a'.repeat(64))('save_preferences',{preferences:{language:'en'}});
+ const raw=source.exportProject(project_id) as any;
+ const invalid=structuredClone(raw);invalid.records[0].project_id=randomUUID();
+ expect(()=>restoreLocalBackup(target,invalid,'b'.repeat(64))).toThrow(/Cross-project/);
+ expect(target.database.prepare('SELECT count(*) AS n FROM projects').get()!.n).toBe(0);
+ const other=target.createProject('Existing','c'.repeat(64));
+ target.database.prepare('INSERT INTO records VALUES(?,?,?,?,?,?,?,?,?)').run(raw.records[0].id,other,'preferences','preferences','{}',1,0,new Date().toISOString(),new Date().toISOString());
+ expect(()=>restoreLocalBackup(target,raw,'b'.repeat(64))).toThrow();
+ expect(target.database.prepare('SELECT count(*) AS n FROM projects').get()!.n).toBe(1);
+ expect(await target.call('c'.repeat(64))('get_preferences')).toMatchObject({});
+});

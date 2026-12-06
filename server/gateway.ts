@@ -70,6 +70,11 @@ export function createGateway(env: NodeJS.ProcessEnv = process.env): AgentCall {
       finally { storage.close(); }
     };
   }
+  if(env.CONTINUUM_STORAGE_PROVIDER==='drive'){
+    const {CONTINUUM_LOCAL_HOME:home,CONTINUUM_DRIVE_PROFILE:profile,CONTINUUM_DRIVE_ACCOUNT:account,CONTINUUM_TOKEN:token}=env;
+    if(!home||!profile||!account||!token)throw Error('Drive storage is unavailable until its account and project are configured; no fallback performed');
+    return async(operation,args)=>{const {callDrive}=await import('./driveRuntime.ts');return callDrive(home,profile,account,token,operation,args);};
+  }
   if (env.CONTINUUM_STORAGE_PROVIDER && env.CONTINUUM_STORAGE_PROVIDER !== "supabase") throw Error("Storage provider is unavailable; no fallback performed");
   const requestTimeout = env.CONTINUUM_SYNC_HOOK_ACTIVE === "1" ? 5000 : 30000;
   if (env.CONTINUUM_API_URL) {

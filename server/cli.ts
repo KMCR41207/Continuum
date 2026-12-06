@@ -7,7 +7,7 @@
  * no Supabase service key is ever used here.
  */
 import { execFile, spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, hostname, platform as osPlatform } from "node:os";
@@ -43,7 +43,7 @@ export type CliContext = {
 };
 
 // ── local state (~/.continuum) ───────────────────────────────────────────────
-export type LocalConfig = { storage_provider?: "local" | "supabase"; api_url?: string; app_url?: string; supabase_url?:string; supabase_key?:string };
+export type LocalConfig = { storage_provider?: "local" | "supabase" | "drive"; drive_profile?:string;drive_account?:string;api_url?: string; app_url?: string; supabase_url?:string; supabase_key?:string };
 export const statePaths = (home: string) => ({
   dir: join(home, ".continuum"),
   token: join(home, ".continuum", "token"),
@@ -76,6 +76,10 @@ export async function gatewayEnv(home: string, env: NodeJS.ProcessEnv, token?: s
     merged.CONTINUUM_LOCAL_HOME = home;
   }
   if (resolved) merged.CONTINUUM_TOKEN = resolved;
+  if(config.storage_provider==='drive'&&!env.CONTINUUM_STORAGE_PROVIDER&&!env.CONTINUUM_API_URL&&!env.CONTINUUM_SUPABASE_URL){
+    merged.CONTINUUM_STORAGE_PROVIDER='drive';merged.CONTINUUM_LOCAL_HOME=home;merged.CONTINUUM_DRIVE_PROFILE=config.drive_profile;merged.CONTINUUM_DRIVE_ACCOUNT=config.drive_account;
+  }
+  if(merged.CONTINUUM_STORAGE_PROVIDER==='drive')return merged;
   if (merged.CONTINUUM_STORAGE_PROVIDER === "local") return merged;
   if(config.supabase_url && !env.CONTINUUM_API_URL && !env.CONTINUUM_SUPABASE_URL){merged.CONTINUUM_SUPABASE_URL=config.supabase_url;merged.CONTINUUM_SUPABASE_KEY=config.supabase_key;}
   if (resolved) merged.CONTINUUM_TOKEN = resolved;
@@ -271,11 +275,15 @@ Usage: continuum <command> [options]   (add --json for machine-readable output)
   --version                    Show runtime version (offline)
   configure-storage --url URL --key PUBLIC_KEY  Select personal Supabase storage
   configure-storage --provider local --approve [--name NAME]  Create an offline project
+  configure-storage --provider drive --approve [--profile NAME]  Create a Drive preview project
   storage export|delete --project UUID [--approve]  Export or delete local project
+  storage restore --file BACKUP_JSON --approve  Restore into a clean local runtime
   storage bridge --project UUID --origin ORIGIN --approve  Pair a local browser client
   storage clients|revoke|approve-memory --project UUID [--id ID] [--approve]
   drive connect --client-file PRIVATE_JSON [--profile NAME]  Authorize Drive app data
   drive status|disconnect --approve [--profile NAME]  Inspect or revoke Drive access
+  drive join --project UUID --approve [--profile NAME]  Pair this device with a Drive project
+  drive sync --project UUID  Retry pending Drive events and retrieve changes
   setup-ide --approve [--hooks codex,cursor]  Install project adapters
   projects                     List projects this token can access
   sync bind|start|pull|state|publish|end|flush|evidence  Versioned project synchronization
@@ -306,6 +314,30 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
       const oauth=new DriveOAuth(osDriveCredentials(),profile);
       const metadataPath=join(statePaths(ctx.home).dir,'drive',profile+'.json');
       const metadata=await readJson<{account_id:string;scope:string;connected:boolean}>(metadataPath);
+      if(action==='join'||action==='sync'){
+        const project=takeOption(args,'--project');if(!project||!UUID.test(project))throw Error('--project UUID is required');
+        if(action==='join'&&!takeFlag(args,'--approve'))throw Error('Use --approve to authorize this device for the Drive project');
+        const {readBinding,bindStorage}=await import('./storageBindings.ts');
+        const binding=readBinding(ctx.home,project);
+        if(action==='join'&&binding)throw Error('Project already has canonical storage; no configuration was changed');
+        if(action==='sync'&&binding?.provider!=='drive')throw Error('Project is not bound to Drive');
+        const activeProfile=binding?.drive_profile??profile;
+        const {driveAuthorization,driveCachePath}=await import('./driveRuntime.ts');
+        const authorization=driveAuthorization(activeProfile),credential=await authorization.credentials();
+        if(binding&&binding.drive_account!==credential.account_id)throw Error('Drive account mismatch; no fallback');
+        const {DriveCache}=await import('./driveCache.ts');const {DriveTransport}=await import('./driveTransport.ts');
+        const cache=new DriveCache(driveCachePath(ctx.home,credential.account_id),credential.account_id);
+        try{
+          if(binding)cache.local.invoke(binding.token,'get_project_state',{project_id:project});
+          const status=await cache.sync(new DriveTransport(authorization,credential.account_id));
+          if(action==='sync')return {provider:'drive',...status};
+          const remoteProject=cache.local.database.prepare('SELECT name FROM projects WHERE id=?').get(project);
+          if(!remoteProject)throw Error('Project not found in this Google account; publish its first checkpoint on the original device');
+          const token='ctm_'+randomBytes(32).toString('hex');cache.attach(project,String(remoteProject.name),token);
+          bindStorage(ctx.home,project,{provider:'drive',token,drive_profile:activeProfile,drive_account:credential.account_id});
+          return {provider:'drive',project_id:project,configured:true,preview:true,next:`continuum sync bind ${project}`};
+        }finally{cache.close();}
+      }
       if(action==='connect'){
         const clientPath=takeOption(args,'--client-file');if(!clientPath)throw Error('Provide the private Continuum Desktop OAuth JSON with --client-file');
         if((await stat(clientPath)).size>16000)throw Error('OAuth configuration is too large');
@@ -327,6 +359,21 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
     }
     case 'storage': {
       const action = args.shift();
+      if(action==='restore'){
+        if(!takeFlag(args,'--approve'))throw Error('Use --approve to restore project data with new credentials');
+        const file=takeOption(args,'--file');if(!file)throw Error('--file BACKUP_JSON is required');
+        if((await stat(file)).size>100*1024*1024)throw Error('Backup exceeds 100 MiB');
+        const {inspectLocalBackup,restoreLocalBackup}=await import('./localRestore.ts');
+        const raw=JSON.parse(await readFile(file,'utf8')),backup=inspectLocalBackup(raw);
+        const {readBinding,bindStorage}=await import('./storageBindings.ts');
+        if(readBinding(ctx.home,backup.project.id))throw Error('Project has existing canonical storage; restore into a clean runtime');
+        const {LocalStorage,localStoragePath}=await import('./localStorage.ts');
+        const storage=new LocalStorage(localStoragePath(ctx.home)),token='ctm_'+randomBytes(32).toString('hex');
+        try{const result=restoreLocalBackup(storage,raw,token);
+          bindStorage(ctx.home,backup.project.id,{provider:'local',token});
+          return {...result,next:`continuum sync bind ${backup.project.id}`,note:'Original credentials were not restored. Review imported content before using it.'};
+        }finally{storage.close();}
+      }
       const project = takeOption(args, '--project');
       const config = await readLocalConfig(ctx.home);
       if (!project || !UUID.test(project)) throw Error('Local storage requires --project UUID');
@@ -366,6 +413,22 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
       const provider = takeOption(args, '--provider') || 'supabase';
       const approved = takeFlag(args, '--approve');
       const config = await readLocalConfig(ctx.home);
+      if(provider==='drive'){
+        if(!approved)throw Error('Use --approve to select the Drive preview; existing data will not be copied');
+        const profile=takeOption(args,'--profile')||'default';
+        const {driveAuthorization,driveCachePath}=await import('./driveRuntime.ts');
+        const {DriveCache}=await import('./driveCache.ts');
+        const authorization=driveAuthorization(profile),credential=await authorization.credentials();
+        const token='ctm_'+randomBytes(32).toString('hex'),project=randomUUID();
+        const cache=new DriveCache(driveCachePath(ctx.home,credential.account_id),credential.account_id);
+        try{cache.attach(project,takeOption(args,'--name')||'Drive project',token);
+          const {bindStorage}=await import('./storageBindings.ts');
+          bindStorage(ctx.home,project,{provider:'drive',token,drive_profile:profile,drive_account:credential.account_id});
+          await writePrivate(statePaths(ctx.home).config,JSON.stringify({storage_provider:'drive',drive_profile:profile,drive_account:credential.account_id}));
+          await writePrivate(statePaths(ctx.home).token,token);await rm(statePaths(ctx.home).device,{force:true});
+          return {configured:true,provider:'drive',preview:true,project_id:project,account_id:credential.account_id,next:`continuum sync bind ${project}`,note:'Source preview. Live Google authorization and cross-device acceptance remain required.'};
+        }finally{cache.close();}
+      }
       if (provider === 'local') {
         if (!approved) throw Error('Use --approve to select local storage; existing cloud data will not be copied');
         const { LocalStorage, localStoragePath } = await import('./localStorage.ts');
@@ -378,11 +441,11 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
           await writePrivate(statePaths(ctx.home).config, JSON.stringify({ storage_provider: 'local' }));
           await writePrivate(statePaths(ctx.home).token, token);
           await rm(statePaths(ctx.home).device, { force: true });
-          return { configured: true, provider: 'local', project_id: project, login_required: false, next: `continuum sync bind ${project}`, browser_bridge: false };
+          return { configured: true, provider: 'local', project_id: project, login_required: false, next: `continuum sync bind ${project}`, browser_bridge: true, note:'Start and approve storage bridge separately to pair a browser.' };
         } finally { storage.close(); }
       }
       if (provider !== 'supabase') throw Error('Provider unavailable; no storage selection changed');
-      if (config.storage_provider === 'local' && !approved) throw Error('Use --approve to select Supabase; local data will not be copied');
+      if (config.storage_provider && config.storage_provider!=='supabase' && !approved) throw Error('Use --approve to select Supabase; existing data will not be copied');
       const url=takeOption(args,'--url');const key=takeOption(args,'--key');
       if(!url||!key)throw Error('Use configure-storage --url <Supabase URL> --key <publishable key>');
       createGateway({CONTINUUM_SUPABASE_URL:url,CONTINUUM_SUPABASE_KEY:key,CONTINUUM_TOKEN:'configuration-validation'});

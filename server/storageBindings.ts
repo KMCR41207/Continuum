@@ -1,12 +1,13 @@
 import { readFileSync,writeFileSync,mkdirSync,existsSync } from 'node:fs';
 import {join} from 'node:path';
-export type StorageBinding={provider:'local'|'supabase';token:string;supabase_url?:string;supabase_key?:string;api_url?:string};
+export type StorageBinding={provider:'local'|'supabase'|'drive';token:string;supabase_url?:string;supabase_key?:string;api_url?:string;drive_profile?:string;drive_account?:string};
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 function path(home:string,id:string){if(!uuid.test(id))throw Error('Invalid project UUID');return join(home,'.continuum','projects',id.toLowerCase()+'.json');}
 export function readBinding(home:string,id:string):StorageBinding|null{
  const file=path(home,id);if(!existsSync(file))return null;
  const binding=JSON.parse(readFileSync(file,'utf8'));
- if(!binding||!['local','supabase'].includes(binding.provider)||!/^ctm_[a-f0-9]{64}$/.test(binding.token))throw Error('Invalid canonical storage binding; no fallback');
+ if(!binding||!['local','supabase','drive'].includes(binding.provider)||!/^ctm_[a-f0-9]{64}$/.test(binding.token))throw Error('Invalid canonical storage binding; no fallback');
+ if(binding.provider==='drive'&&(!/^[a-zA-Z0-9_-]{1,100}$/.test(binding.drive_profile??'')||typeof binding.drive_account!=='string'||!binding.drive_account||binding.drive_account.length>200))throw Error('Invalid canonical Drive account; no fallback');
  return binding;
 }
 export function bindStorage(home:string,id:string,binding:StorageBinding){
@@ -17,5 +18,6 @@ export function bindStorage(home:string,id:string,binding:StorageBinding){
  if(!previous)writeFileSync(file,JSON.stringify(binding),{mode:0o600,flag:'wx'});
 }
 export function bindingEnvironment(home:string,binding:StorageBinding):NodeJS.ProcessEnv{
+ if(binding.provider==='drive')return {CONTINUUM_STORAGE_PROVIDER:'drive',CONTINUUM_LOCAL_HOME:home,CONTINUUM_TOKEN:binding.token,CONTINUUM_DRIVE_PROFILE:binding.drive_profile,CONTINUUM_DRIVE_ACCOUNT:binding.drive_account};
  return binding.provider==='local'?{CONTINUUM_STORAGE_PROVIDER:'local',CONTINUUM_LOCAL_HOME:home,CONTINUUM_TOKEN:binding.token}:{CONTINUUM_TOKEN:binding.token,CONTINUUM_SUPABASE_URL:binding.supabase_url,CONTINUUM_SUPABASE_KEY:binding.supabase_key,CONTINUUM_API_URL:binding.api_url};
 }
