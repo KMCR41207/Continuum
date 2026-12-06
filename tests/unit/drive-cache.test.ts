@@ -6,6 +6,7 @@ import {randomUUID} from 'node:crypto';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {DriveCache} from '../../server/driveCache';
+import {DriveCursorExpiredError} from '../../server/driveTransport';
 const dirs:string[]=[],stores:DriveCache[]=[];
 afterEach(()=>{for(const s of stores.splice(0))s.close();for(const d of dirs.splice(0))rmSync(d,{recursive:true,force:true});});
 function cache(account='qa-account'){
@@ -77,6 +78,12 @@ it('keeps the last confirmed cursor when a later change page fails',async()=>{
  await expect(s.sync({...remote,changes:async()=>{if(++pages===1)return {changes:[],nextPageToken:'next'};throw Error('offline page');}})).rejects.toThrow('offline page');
  expect(s.local.database.prepare("SELECT value FROM drive_meta WHERE key='cursor'").get()!.value).toBe('current');
  await s.sync(remote);expect(s.status().pending).toBe(0);
+});
+it('rescans immutable events on the next attempt after a Drive cursor expires',async()=>{
+ const s=cache().s,remote=cloud();await s.sync(remote);
+ await expect(s.sync({...remote,changes:async()=>{throw new DriveCursorExpiredError('expired');}})).rejects.toThrow('expired');
+ expect(s.local.database.prepare("SELECT value FROM drive_meta WHERE key='cursor'").get()).toBeUndefined();
+ await s.sync(remote);expect(s.local.database.prepare("SELECT value FROM drive_meta WHERE key='cursor'").get()!.value).toBe('current');
 });
 it('preserves replicated tombstones and rejects malformed remote files transactionally',async()=>{
  const a=cache().s,b=cache().s,remote=cloud(),project_id=randomUUID(),token='a'.repeat(64);

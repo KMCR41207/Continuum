@@ -2,6 +2,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {LocalStorage} from './localStorage.ts';
 import {checkRecordPayload} from './localRecords.ts';
 import type {DriveTransport,DriveFile} from './driveTransport.ts';
+import {DriveCursorExpiredError} from './driveTransport.ts';
 import {z} from 'zod';
 
 const eventSchema=z.object({schema_version:z.literal(1),event_id:z.uuid(),account_id:z.string().min(1).max(200),project_id:z.uuid(),project_name:z.string().min(1).max(200),actor_id:z.uuid(),lamport:z.number().int().positive().max(Number.MAX_SAFE_INTEGER),created_at:z.iso.datetime(),operation:z.string().max(50),args:z.record(z.string(),z.unknown()),record:z.record(z.string(),z.unknown()).optional(),record_parents:z.array(z.uuid()).max(10000).optional()}).strict();
@@ -60,7 +61,7 @@ export class DriveCache{
  }
  status(){
   const db=this.local.database;
-  return {pending:Number(db.prepare('SELECT count(*) AS n FROM drive_events WHERE pending=1').get()!.n),last_sync:db.prepare("SELECT value FROM drive_meta WHERE key='last_sync'").get()?.value??null,conflicts:db.prepare('SELECT DISTINCT record_id FROM drive_record_variants').all().filter(x=>this.recordHeads(String(x.record_id)).length>1).length};
+  return {pending:Number(db.prepare('SELECT count(*) AS n FROM drive_events WHERE pending=1').get()!.n),last_sync:db.prepare("SELECT value FROM drive_meta WHERE key='last_sync'").get()?.value??null,remote_deletions_detected:Boolean(db.prepare("SELECT 1 FROM drive_meta WHERE key='removed_remote_file'").get()),conflicts:db.prepare('SELECT DISTINCT record_id FROM drive_record_variants').all().filter(x=>this.recordHeads(String(x.record_id)).length>1).length};
  }
  private apply(raw:unknown,fileId:string){
   const event=eventSchema.parse(raw);if(event.account_id!==this.account)throw Error('Drive event account mismatch');
@@ -152,6 +153,9 @@ export class DriveCache{
    held();
    this.local.transaction(()=>{db.prepare("INSERT OR REPLACE INTO drive_meta VALUES('cursor',?)").run(next!);db.prepare("INSERT OR REPLACE INTO drive_meta VALUES('last_sync',?)").run(new Date().toISOString());});
    return this.status();
+  }catch(error){
+   if(error instanceof DriveCursorExpiredError){held();db.prepare("DELETE FROM drive_meta WHERE key='cursor'").run();}
+   throw error;
   }finally{clearInterval(heartbeat);db.prepare('DELETE FROM drive_sync_lease WHERE owner=?').run(lease);}
  }
 }

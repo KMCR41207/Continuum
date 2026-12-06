@@ -18,6 +18,7 @@ export class DriveTransport{
    try{
     response=await this.fetcher(`https://www.googleapis.com${upload?'/upload':''}/drive/v3${path}`,{...options,headers:{...options.headers,Authorization:`Bearer ${accessToken}`},redirect:'error',signal:AbortSignal.timeout(20000)});
     if(response.ok||response.status===409)return response;
+    if(response.status===410&&path.startsWith('/changes?'))throw new DriveCursorExpiredError('Drive cursor expired; a complete event rescan is required');
     const detail=await response.clone().json().catch(()=>null);
     const retry=response.status===429||response.status>=500||(response.status===403&&detail?.error?.errors?.some((x:any)=>['rateLimitExceeded','userRateLimitExceeded'].includes(x.reason)));
     if(!retry)throw new PermanentDriveError('Drive access denied or unavailable; reconnect if authorization expired');
@@ -55,3 +56,4 @@ export class DriveTransport{
  }
 }
 class PermanentDriveError extends Error{}
+export class DriveCursorExpiredError extends PermanentDriveError{}
