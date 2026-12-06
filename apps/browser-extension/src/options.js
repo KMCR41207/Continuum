@@ -27,10 +27,19 @@ function updateWorkspaceLink(value) {
   catch { workspaceLink.removeAttribute('href'); }
 }
 updateWorkspaceLink(config.appUrl);
+const consentSummary = document.querySelector('#consent-summary');
+function describeConsent() {
+  const providers = ['chatgpt','claude'].filter(name=>form.elements[name].checked);
+  let destination = 'Choose a destination';
+  try { destination = new URL(form.elements.endpoint.value).origin; } catch {}
+  const project = projectSelect.selectedOptions[0]?.textContent || 'Global (no project)';
+  consentSummary.textContent = `Capture visible messages, chat titles and source addresses${form.elements.captureFiles.checked ? ', plus attachment names and links (no file contents)' : ''} from ${providers.join(', ') || 'no providers selected'} and send them to ${destination}, project: ${project}. Changing this selection requires authorization again.`;
+}
 
 for (const name of TOGGLES) {
   if (form.elements[name]) form.elements[name].checked = Boolean(config[name]);
 }
+describeConsent();
 
 historyEl.textContent = config.history.length > 0
   ? config.history.map((item) => `${item.at}\n  ${item.status}`).join("\n\n")
@@ -55,7 +64,8 @@ async function loadProjects(cfg) {
 await loadProjects(config);
 
 // ── Save form ─────────────────────────────────────────────────────────────────
-async function saveForm() {
+async function saveForm(authorize = false) {
+  const previous = await settings();
   const data = {
     endpoint: (form.elements["endpoint"].value || "").trim(),
     token: (form.elements["token"].value || "").trim(),
@@ -74,6 +84,20 @@ async function saveForm() {
   const selectedOpt = projectSelect.options[projectSelect.selectedIndex];
   data.project = projectSelect.value || "";
   data.projectName = data.project ? (selectedOpt?.textContent || "") : "";
+  describeConsent();
+  const changed = ['endpoint','token','project','chatgpt','claude','captureFiles','auto'].some(key=>data[key] !== previous[key]);
+  if (authorize && data.consent && !data.chatgpt && !data.claude) {
+    form.elements.consent.checked = false;
+    setStatus('Select each provider you authorize before enabling capture.', 'err');
+    return false;
+  }
+  if (authorize && data.consent && (data.chatgpt || data.claude)) {
+    data.consentRevision = 1;
+  } else if (changed || !data.consent) {
+    data.consent = false;
+    data.consentRevision = 0;
+    form.elements.consent.checked = false;
+  }
 
   if (data.endpoint) {
     try {
@@ -110,7 +134,7 @@ form.addEventListener("submit", async (e) => {
 
 // Auto-save checkboxes
 for (const name of TOGGLES) {
-  form.elements[name]?.addEventListener("change", () => saveForm());
+  form.elements[name]?.addEventListener("change", () => saveForm(name === 'consent'));
 }
 
 // Auto-save token (debounced)

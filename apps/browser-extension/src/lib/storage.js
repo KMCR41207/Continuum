@@ -14,13 +14,14 @@ export const defaults = {
   supabaseKey: build.supabaseKey || "",
   appUrl: build.appUrl || "http://127.0.0.1:5173",
   // Capture settings
-  consent: true,
-  chatgpt: true,
-  claude: true,
+  consent: false,
+  consentRevision: 0,
+  chatgpt: false,
+  claude: false,
   paused: false,
-  auto: true,
+  auto: false,
   // Record references (name + URL) to files and images in captured messages
-  captureFiles: true,
+  captureFiles: false,
   // Project
   project: "",
   projectName: "",
@@ -32,7 +33,10 @@ export const defaults = {
 };
 
 export async function settings() {
-  return { ...defaults, ...await api.storage.local.get(null) };
+  const config = { ...defaults, ...await api.storage.local.get(null) };
+  // Older versions prechecked consent. Require a new affirmative selection.
+  if (config.consentRevision !== 1) config.consent = false;
+  return config;
 }
 
 export async function save(value) {

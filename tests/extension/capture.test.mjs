@@ -50,7 +50,7 @@ test("background capture enforces consent, platform, pause, automatic opt-in, au
 
   // Set state with token+endpoint config (no Supabase keys in extension)
   state = {
-    consent: true,
+    consent: true, consentRevision: 1,
     chatgpt: true,
     claude: false,
     paused: false,

@@ -98,9 +98,8 @@ async function loadProjects(config) {
 projectSel.addEventListener("change", async () => {
   const id = projectSel.value;
   const name = id ? projectSel.options[projectSel.selectedIndex].textContent : "";
-  await save({ project: id, projectName: name });
   await api.runtime.sendMessage({ type: "set_project", project: id, projectName: name });
-  lastStatus.textContent = id ? `Project set → ${name}` : "Project: global";
+  lastStatus.textContent = 'Project selected. Review and authorize this destination in Settings.';
 });
 
 // Capture now

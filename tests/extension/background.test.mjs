@@ -62,11 +62,12 @@ const claudeSender  = { tab: { id: 2 }, url: "https://claude.ai/chat/xyz" };
 
 function baseState(overrides = {}) {
   return {
-    consent: true,
+    consent: true, consentRevision: 1,
     chatgpt: true,
     claude: true,
     paused: false,
     auto: true,
+    captureFiles: true, // This fixture represents explicit file-reference opt-in.
     token: "ctm_" + "a".repeat(64),
     endpoint: "http://127.0.0.1:3101",
     project: "",
@@ -369,7 +370,7 @@ test("SPA captures use the current chat address while the sender retains the ori
   assert.equal(requests.length, count);
 });
 
-test("captureFiles on (default): attachment references are uploaded, data: URLs dropped", async () => {
+test("captureFiles explicitly on: attachment references are uploaded, data: URLs dropped", async () => {
   resetRequests();
   fetchShouldFail = false;
   state = baseState();

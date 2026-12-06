@@ -285,35 +285,35 @@
       </div>
       <div class="card-body">
         <div class="toggle-row">
-          <input name="consent" type="checkbox" id="consent" checked>
+          <input name="consent" type="checkbox" id="consent">
           <div class="toggle-info">
-            <div class="toggle-title">Authorize capture</div>
-            <div class="toggle-desc">Required. I authorize capture of visible conversation content on selected platforms.</div>
+            <label class="toggle-title" for="consent">I authorize the selected capture</label>
+            <div class="toggle-desc"><span id="consent-summary">Select providers and a destination before authorizing capture.</span></div>
           </div>
         </div>
         <div class="toggle-row">
-          <input name="chatgpt" type="checkbox" id="chatgpt" checked>
+          <input name="chatgpt" type="checkbox" id="chatgpt">
           <div class="toggle-info">
             <div class="toggle-title">ChatGPT</div>
             <div class="toggle-desc">Capture conversations on chatgpt.com</div>
           </div>
         </div>
         <div class="toggle-row">
-          <input name="claude" type="checkbox" id="claude" checked>
+          <input name="claude" type="checkbox" id="claude">
           <div class="toggle-info">
             <div class="toggle-title">Claude</div>
             <div class="toggle-desc">Capture conversations on claude.ai</div>
           </div>
         </div>
         <div class="toggle-row">
-          <input name="captureFiles" type="checkbox" id="captureFiles" checked>
+          <input name="captureFiles" type="checkbox" id="captureFiles">
           <div class="toggle-info">
             <label class="toggle-title" for="captureFiles">Capture files and images</label>
             <div class="toggle-desc">Record the names and links of files and images attached to messages. File contents are never uploaded.</div>
           </div>
         </div>
         <div class="toggle-row">
-          <input name="auto" type="checkbox" id="auto" checked>
+          <input name="auto" type="checkbox" id="auto">
           <div class="toggle-info">
             <div class="toggle-title">Auto-capture</div>
             <div class="toggle-desc">Automatically sync after each AI response completes</div>

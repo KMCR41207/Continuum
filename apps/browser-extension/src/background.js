@@ -181,7 +181,10 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
 
     // ── Project selection from popup/web app ──────────────────────────────
     if (message.type === "set_project") {
-      await save({ project: message.project || "", projectName: message.projectName || "" });
+      const current = await settings();
+      const project = message.project || '';
+      await save({ project, projectName: message.projectName || "",
+        ...(project !== current.project ? {consent:false,consentRevision:0} : {}) });
       return { ok: true };
     }
 
