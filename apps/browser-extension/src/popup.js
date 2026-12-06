@@ -64,13 +64,16 @@ async function init() {
   // Test connection (non-blocking status update)
   try {
     setStatus("Connecting…");
-    await testConnection(config);
-    if (config.paused) {
+    const validation = await api.runtime.sendMessage({type:'validate'});
+    if (!validation?.authenticated) throw Error(validation?.error || 'Connection not authenticated');
+    if (!config.consent || (!config.chatgpt && !config.claude)) {
+      setStatus('Authenticated — capture not authorized', 'warn');
+    } else if (config.paused) {
       setStatus("Connected — capture paused", "warn");
     } else if (!config.auto) {
       setStatus("Connected — manual capture only", "warn");
     } else {
-      setStatus("Connected — auto capture active", "ok");
+      setStatus(validation.lastCaptureSucceeded ? 'Authenticated — last capture succeeded' : 'Authenticated — awaiting first capture', "ok");
     }
   } catch (err) {
     setStatus(err.message, "err");

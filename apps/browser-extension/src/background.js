@@ -1,9 +1,26 @@
 import { api, settings, save } from "./lib/storage.js";
-import { upload } from "./lib/api.js";
+import { upload, testConnection } from "./lib/api.js";
 import { restoreChatTabs } from "./lib/chat-tabs.js";
 import { normalizedConversation, contentHash, withoutAttachments, chatPath } from "./lib/normalizer.js";
 
 let serial = Promise.resolve();
+async function connectionKey(config) {
+  return contentHash({endpoint:config.endpoint,token:config.token,key:config.supabaseKey,project:config.project || ''});
+}
+async function connectionStatus(config) {
+  const configured = Boolean(config.token?.startsWith('ctm_') && config.endpoint);
+  const key = await connectionKey(config);
+  const saved = config.connectionStatus;
+  const fresh = saved?.key === key && Number.isFinite(saved.checkedAt) && Date.now()-saved.checkedAt >= 0 && Date.now()-saved.checkedAt < 300000;
+  const state = !configured ? 'unconfigured' : fresh ? saved.state : saved?.key === key ? 'stale' : 'configured';
+  const capture = config.lastCapture;
+  return {configured,connectionState:state,validating:state==='validating',authenticated:state==='authenticated',
+    connected:state==='authenticated',lastCaptureSucceeded:capture?.key===key && capture.succeeded===true,
+    lastCaptureAt:capture?.key===key ? capture.at : null};
+}
+async function markConnection(config,state) {
+  await save({connectionStatus:{key:await connectionKey(config),state,checkedAt:Date.now()}});
+}
 
 function destinationKey(endpoint, project, url, credential) {
   return JSON.stringify([endpoint, project || "", url, credential]);
@@ -38,6 +55,9 @@ async function flush() {
         ? { ...item.conversation, messages: withoutAttachments(item.conversation.messages) }
         : item.conversation;
       await upload({ ...current, project: item.project }, conversation);
+      const uploaded = {...current,project:item.project};
+      await markConnection(uploaded,'authenticated');
+      await save({lastCapture:{key:await connectionKey(uploaded),succeeded:true,at:new Date().toISOString()}});
       const latest = await settings();
       await save({
         queue: latest.queue.filter((q) => q.hash !== item.hash),
@@ -47,6 +67,8 @@ async function flush() {
       const projectName = item.projectName ? ` → ${item.projectName}` : "";
       await record(`Saved to Continuum${projectName}. Review memories in Continuum.`);
     } catch (err) {
+      await markConnection(current,err.code === 'unauthorized' || err.code === 'forbidden' ? 'invalid' : 'offline');
+      await save({lastCapture:{key:await connectionKey(current),succeeded:false,at:new Date().toISOString()}});
       const latest = await settings();
       const attempts = item.attempts + 1;
       const delay = Math.min(3600000, 10000 * 2 ** item.attempts);
@@ -66,7 +88,7 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
   // Status queries are read-only — handle immediately outside the serial queue
   // to avoid hanging if the queue is blocked or the SW just woke up.
   if (message.type === "status") {
-    settings().then((config) => {
+    settings().then(async (config) => {
       const hasToken = Boolean(config.token && config.token.startsWith("ctm_"));
       const hasEndpoint = Boolean(config.endpoint);
       // Warn if token hasn't been refreshed in 30 days
@@ -79,7 +101,7 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
         auto: config.auto,
         project: config.project || null,
         projectName: config.projectName || null,
-        connected: hasToken && hasEndpoint,
+        ...await connectionStatus(config),
         tokenStale,
       });
     }).catch(() => {
@@ -89,6 +111,20 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
   }
 
   serial = serial.catch(() => {}).then(async () => {
+    if (message.type === 'validate') {
+      const config = await settings();
+      await markConnection(config,'validating');
+      try {
+        const result = await testConnection(config);
+        const permissions = result?.permissions || result;
+        if (!permissions || !['capture','retrieval','writing'].some(key=>typeof permissions[key] === 'boolean')) throw Error('No valid authentication acknowledgement');
+        await markConnection(config,'authenticated');
+        return {ok:true,permissions,...await connectionStatus(await settings())};
+      } catch (error) {
+        await markConnection(config,error.code === 'unauthorized' || error.code === 'forbidden' ? 'invalid' : 'offline');
+        return {error:'Connection validation failed. Check credentials or network.',...await connectionStatus(await settings())};
+      }
+    }
     if (message.type === "capture") {
       if (!sender.tab || !sender.url) return { error: "Invalid sender" };
 

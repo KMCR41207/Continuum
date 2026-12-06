@@ -111,10 +111,12 @@ test("status: returns connected=false when token doesn't start with ctm_", async
   assert.equal(status.connected, false);
 });
 
-test("status: returns connected=true with valid ctm_ token and endpoint", async () => {
+test("status: configured credentials alone do not mean authenticated", async () => {
   state = baseState();
   const status = await send({ type: "status", provider: "chatgpt" });
-  assert.equal(status.connected, true);
+  assert.equal(status.configured, true);
+  assert.equal(status.connected, false);
+  assert.equal(status.authenticated, false);
   assert.equal(status.token, undefined);
   assert.equal(status.queue, undefined);
   assert.equal(status.history, undefined);

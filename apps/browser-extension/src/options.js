@@ -163,7 +163,8 @@ document.querySelector("#test-btn").addEventListener("click", async () => {
   try {
     if (!await saveForm()) return;
     const cfg = await settings();
-    const result = await testConnection(cfg);
+    const result = await api.runtime.sendMessage({type:'validate'});
+    if (!result?.authenticated) throw Error(result?.error || 'Connection not authenticated');
     const permissions = result.permissions || result;
     const perms = ["capture", "retrieval", "writing"].filter((k) => permissions[k]);
     setStatus(`✓ Connected. Permissions: ${perms.join(", ") || "none"}`, "ok");
