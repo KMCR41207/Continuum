@@ -2,7 +2,7 @@ import {it,expect} from 'vitest';
 import {DriveOAuth,driveScope,parseDesktopClient} from '../../server/driveOAuth';
 import type {CredentialStore} from '../../server/driveCredentials';
 const client={client_id:'qa.apps.googleusercontent.com',client_secret:'fixture-not-a-credential'};
-function memoryStore(){let value:string|null=null;return {get:async()=>value,set:async(_account:string,v:string)=>{value=v;},delete:async()=>{value=null;}} satisfies CredentialStore;}
+function memoryStore(){let value:string|null=null;return {get:async(_account:string)=>value,set:async(_account:string,v:string)=>{value=v;},delete:async(_account:string)=>{value=null;}} satisfies CredentialStore;}
 it('uses desktop PKCE random state loopback and only appdata, then refreshes and revokes',async()=>{
  const store=memoryStore();let requests=0;
  const fetcher=async(input:any,options:any)=>{

@@ -274,6 +274,8 @@ Usage: continuum <command> [options]   (add --json for machine-readable output)
   storage export|delete --project UUID [--approve]  Export or delete local project
   storage bridge --project UUID --origin ORIGIN --approve  Pair a local browser client
   storage clients|revoke|approve-memory --project UUID [--id ID] [--approve]
+  drive connect --client-file PRIVATE_JSON [--profile NAME]  Authorize Drive app data
+  drive status|disconnect --approve [--profile NAME]  Inspect or revoke Drive access
   setup-ide --approve [--hooks codex,cursor]  Install project adapters
   projects                     List projects this token can access
   sync bind|start|pull|state|publish|end|flush|evidence  Versioned project synchronization

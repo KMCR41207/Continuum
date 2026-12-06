@@ -12,7 +12,10 @@ export function parseDesktopClient(value:unknown):DriveClient{
 const same=(a:string,b:string)=>timingSafeEqual(createHash('sha256').update(a).digest(),createHash('sha256').update(b).digest());
 export class DriveOAuth{
  private pending:Promise<string>|null=null;
- constructor(private store:CredentialStore,private profile:string,private fetcher:typeof fetch=fetch){}
+ private store:CredentialStore;
+ private profile:string;
+ private fetcher:typeof fetch;
+ constructor(store:CredentialStore,profile:string,fetcher:typeof fetch=fetch){this.store=store;this.profile=profile;this.fetcher=fetcher;}
  async authorize(client:DriveClient,open:(url:string)=>Promise<boolean>,expectedAccount?:string){
   const state=randomBytes(32).toString('base64url'),verifier=randomBytes(48).toString('base64url');
   let accept:(code:string)=>void=()=>{},decline:(e:Error)=>void=()=>{};
