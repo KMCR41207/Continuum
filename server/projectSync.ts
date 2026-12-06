@@ -18,8 +18,8 @@ import {
   type CliContext,
 } from "./cli.ts";
 
-type Pending = { operation: string; args: Record<string, unknown> };
-type State = { revision: number; session_id: string; pending: Pending[] };
+type Pending = { operation: string; args: Record<string, unknown>; queuedAt?:number };
+type State = { revision: number; session_id: string; pending: Pending[]; queue_notice?:string; destination?:string };
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 export function gitEvidence(cwd: string) {
   const git = (args: string[]) =>
@@ -157,6 +157,18 @@ export async function projectSync(argv: string[], ctx: CliContext) {
           "Private sync state is invalid; preserve it for recovery rather than discarding queued work",
         );
     }
+    // Age only pending transmission attempts; persisted memories are never expired.
+    const now=Date.now(),before=state.pending.length;
+    state.pending=state.pending.map(item=>({...item,queuedAt:Number.isFinite(item.queuedAt)?item.queuedAt:now})).filter(item=>item.queuedAt!>now-7*86400000);
+    if(before!==state.pending.length)state.queue_notice=`${before-state.pending.length} offline checkpoint(s) expired after 7 days. Saved content remains.`;
+    state.destination=createHash('sha256').update(JSON.stringify([env.CONTINUUM_STORAGE_PROVIDER||'supabase',env.CONTINUUM_API_URL||'',env.CONTINUUM_SUPABASE_URL||'',token,env.CONTINUUM_DRIVE_ACCOUNT||''])).digest('hex');
+    await save();
+    if(state.queue_notice)ctx.log?.(state.queue_notice);
+    if(action==='clear-queue'){
+      if(!args.includes('--approve'))throw Error('Use --approve to clear this destination/project/agent queue');
+      state.pending=[];state.queue_notice='Offline checkpoint queue cleared. Saved content remains.';await save();
+      return {cleared:true,pending_local:0,notice:state.queue_notice};
+    }
     const start = async () => {
       await heartbeat(ctx);
       const result = (await ctx.call("start_session", {
@@ -213,6 +225,7 @@ export async function projectSync(argv: string[], ctx: CliContext) {
       if (state.pending.length >= 20)
         throw Error("Offline queue is full; flush before publishing more");
       state.pending.push({
+        queuedAt:Date.now(),
         operation: action === "end" ? "end_session" : "publish_progress",
         args: {
           project_id: project,

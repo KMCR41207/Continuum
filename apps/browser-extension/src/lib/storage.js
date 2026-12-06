@@ -34,6 +34,16 @@ export const defaults = {
 
 export async function settings() {
   const config = { ...defaults, ...await api.storage.local.get(null) };
+  const now = Date.now();
+  const migrated = config.queue.map(item=>({...item,queuedAt:Number.isFinite(item.queuedAt) ? item.queuedAt : now}));
+  const queue = migrated.filter(item=>item.queuedAt > now-7*86400000);
+  if (queue.length !== config.queue.length) {
+    config.queueNotice = `${config.queue.length-queue.length} offline capture(s) expired after 7 days. Saved conversations and memories were not deleted.`;
+  }
+  if (queue.length !== config.queue.length || config.queue.some(item=>!Number.isFinite(item.queuedAt))) {
+    config.queue = queue;
+    await api.storage.local.set({queue,...(config.queueNotice ? {queueNotice:config.queueNotice} : {})});
+  }
   // Older versions prechecked consent. Require a new affirmative selection.
   if (config.consentRevision !== 1) config.consent = false;
   return config;

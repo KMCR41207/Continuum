@@ -34,6 +34,6 @@ export async function callDrive(home:string,profile:string,account:string,token:
   try{await cache.sync(transport);}catch{syncError=true;}
   if(!writing)result=cache.execute(token,operation,args);
   if(Array.isArray(result))return result;
-  return {...result,...(result?.capabilities?{capabilities:{...result.capabilities,cross_device:true}}:{}),sync_status:{...cache.status(),connection:syncError?'unavailable':'connected'},...(result?.pending_remote?{cloud_persisted:cache.status().pending===0,pending_remote:cache.status().pending>0}:{})};
+  return {...result,...(result?.capabilities?{capabilities:{...result.capabilities,cross_device:true}}:{}),sync_status:{...cache.status(),connection:syncError?'unavailable':'connected'},...(result?.pending_remote?{cloud_persisted:cache.status().pending===0 && cache.status().discarded===0,pending_remote:cache.status().pending>0}:{})};
  }finally{cache.close();}
 }

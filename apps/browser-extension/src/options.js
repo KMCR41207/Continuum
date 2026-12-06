@@ -44,6 +44,7 @@ describeConsent();
 historyEl.textContent = config.history.length > 0
   ? config.history.map((item) => `${item.at}\n  ${item.status}`).join("\n\n")
   : "No history yet.";
+if (config.queueNotice) setStatus(config.queueNotice);
 
 // ── Load projects ─────────────────────────────────────────────────────────────
 async function loadProjects(cfg) {
@@ -184,7 +185,6 @@ document.querySelector("#retry").addEventListener("click", async () => {
 
 // ── Clear ─────────────────────────────────────────────────────────────────────
 document.querySelector("#clear").addEventListener("click", async () => {
-  await save({ queue: [], history: [], sent: [], lastSent: {} });
-  historyEl.textContent = "No history yet.";
-  setStatus("Cleared.", "ok");
+  const result = await api.runtime.sendMessage({type:'clear_queue'});
+  setStatus(result?.ok ? 'Offline queue cleared. Saved conversations and memories remain.' : 'Queue could not be cleared.',result?.ok ? 'ok' : 'err');
 });

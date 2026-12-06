@@ -61,7 +61,14 @@ export class DriveCache{
  }
  status(){
   const db=this.local.database;
-  return {pending:Number(db.prepare('SELECT count(*) AS n FROM drive_events WHERE pending=1').get()!.n),last_sync:db.prepare("SELECT value FROM drive_meta WHERE key='last_sync'").get()?.value??null,remote_deletions_detected:Boolean(db.prepare("SELECT 1 FROM drive_meta WHERE key='removed_remote_file'").get()),conflicts:db.prepare('SELECT DISTINCT record_id FROM drive_record_variants').all().filter(x=>this.recordHeads(String(x.record_id)).length>1).length};
+  const expired=db.prepare("UPDATE drive_events SET pending=2 WHERE pending=1 AND julianday(json_extract(envelope,'$.created_at'))<=julianday(?)").run(new Date(Date.now()-7*86400000).toISOString());
+  if(expired.changes)db.prepare("INSERT OR REPLACE INTO drive_meta VALUES('queue_notice',?)").run(`${expired.changes} offline transfer(s) expired after 7 days. Stored content remains local; these events will not upload.`);
+  return {pending:Number(db.prepare('SELECT count(*) AS n FROM drive_events WHERE pending=1').get()!.n),discarded:Number(db.prepare('SELECT count(*) AS n FROM drive_events WHERE pending=2').get()!.n),queue_notice:db.prepare("SELECT value FROM drive_meta WHERE key='queue_notice'").get()?.value??null,last_sync:db.prepare("SELECT value FROM drive_meta WHERE key='last_sync'").get()?.value??null,remote_deletions_detected:Boolean(db.prepare("SELECT 1 FROM drive_meta WHERE key='removed_remote_file'").get()),conflicts:db.prepare('SELECT DISTINCT record_id FROM drive_record_variants').all().filter(x=>this.recordHeads(String(x.record_id)).length>1).length};
+ }
+ clearQueue(){
+  this.local.database.prepare('UPDATE drive_events SET pending=2 WHERE pending=1').run();
+  this.local.database.prepare("INSERT OR REPLACE INTO drive_meta VALUES('queue_notice',?)").run('Offline transfer queue cleared. Stored local and Drive content remains.');
+  return this.status();
  }
  private apply(raw:unknown,fileId:string){
   const event=eventSchema.parse(raw);if(event.account_id!==this.account)throw Error('Drive event account mismatch');
@@ -119,6 +126,7 @@ export class DriveCache{
   else db.prepare('INSERT INTO records VALUES(?,?,?,?,?,?,?,?,?)').run(String(r.id),event.project_id,String(r.kind),typeof r.external_key==='string'?r.external_key:null,JSON.stringify(merged),Number(snapshot.version),Number(deleted),String(r.created_at),winner.created_at);
  }
  async sync(transport:Pick<DriveTransport,'allocateId'|'upload'|'startCursor'|'list'|'changes'|'download'>){
+  this.status(); // Expire transmission eligibility before any network side effect.
   const db=this.local.database;
   // Claim a short lease across processes. No SQL transaction is held during network I/O.
   db.exec('CREATE TABLE IF NOT EXISTS drive_sync_lease(id INTEGER PRIMARY KEY,owner TEXT NOT NULL,expires INTEGER NOT NULL)');

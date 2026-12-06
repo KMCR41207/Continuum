@@ -85,7 +85,7 @@ async function flush() {
 }
 
 api.runtime.onMessage.addListener((message, sender, respond) => {
-  const controls = ['set_project','flush','validate'];
+  const controls = ['set_project','flush','validate','clear_queue'];
   if (!message || typeof message !== 'object' || !['status','capture',...controls].includes(message.type)) {
     respond({error:'Unsupported message'});return false;
   }
@@ -125,6 +125,10 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
   }
 
   serial = serial.catch(() => {}).then(async () => {
+    if (message.type === 'clear_queue') {
+      await save({queue:[],queueNotice:'Offline capture queue cleared. Saved content remains in your storage.'});
+      return {ok:true};
+    }
     if (message.type === 'validate') {
       const config = await settings();
       await markConnection(config,'validating');
@@ -197,6 +201,7 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
             ...queue,
             {
               hash,
+              queuedAt: Date.now(),
               credential,
               provider,
               conversation,

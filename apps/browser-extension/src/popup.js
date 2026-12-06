@@ -33,6 +33,7 @@ function setBadge(el, value, onLabel, offLabel, pauseMode) {
 
 async function init() {
   const config = await settings();
+  if (config.queueNotice) lastStatus.textContent = config.queueNotice;
 
   // Show history
   if (config.history?.length > 0) {
