@@ -188,3 +188,14 @@ document.querySelector("#clear").addEventListener("click", async () => {
   const result = await api.runtime.sendMessage({type:'clear_queue'});
   setStatus(result?.ok ? 'Offline queue cleared. Saved conversations and memories remain.' : 'Queue could not be cleared.',result?.ok ? 'ok' : 'err');
 });
+document.querySelector('#disconnect').addEventListener('click',async()=>{
+  const result=await api.runtime.sendMessage({type:'disconnect'});
+  form.elements.token.value='';form.elements.supabaseKey.value='';form.elements.consent.checked=false;
+  setStatus(`${result.warning || 'Credential revoked and disconnected.'} ${result.remaining}`,result.revoked?'ok':'err');
+});
+document.querySelector('#erase-extension').addEventListener('click',async()=>{
+  const confirmation=prompt('Deletes extension credentials, queued uploads, capture history and duplicate markers. Does NOT delete stored content in SQLite, Drive or Supabase. Type ERASE EXTENSION DATA to confirm.');
+  if(confirmation!=='ERASE EXTENSION DATA')return;
+  const result=await api.runtime.sendMessage({type:'erase_extension_data',confirmation});
+  if(result.erased)location.reload();else setStatus(result.error || 'Erasure not acknowledged.','err');
+});

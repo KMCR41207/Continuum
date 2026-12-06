@@ -104,3 +104,9 @@ export async function testConnection(config) {
   if (!config.endpoint) throw new Error("No endpoint configured.");
   return callApi(config, "test_connection", {});
 }
+
+export async function disconnect(config) {
+  const result = await callApi(config,'disconnect',{});
+  if(result?.revoked !== true) throw Error('Revocation was not acknowledged');
+  return result;
+}

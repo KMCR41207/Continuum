@@ -1,5 +1,5 @@
 import { api, settings, save } from "./lib/storage.js";
-import { upload, testConnection } from "./lib/api.js";
+import { upload, testConnection, disconnect } from "./lib/api.js";
 import { restoreChatTabs } from "./lib/chat-tabs.js";
 import { normalizedConversation, contentHash, withoutAttachments, chatPath } from "./lib/normalizer.js";
 
@@ -85,7 +85,7 @@ async function flush() {
 }
 
 api.runtime.onMessage.addListener((message, sender, respond) => {
-  const controls = ['set_project','flush','validate','clear_queue'];
+  const controls = ['set_project','flush','validate','clear_queue','disconnect','erase_extension_data'];
   if (!message || typeof message !== 'object' || !['status','capture',...controls].includes(message.type)) {
     respond({error:'Unsupported message'});return false;
   }
@@ -125,6 +125,17 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
   }
 
   serial = serial.catch(() => {}).then(async () => {
+    if (message.type === 'erase_extension_data' && message.confirmation !== 'ERASE EXTENSION DATA') return {error:'Type ERASE EXTENSION DATA to confirm. Saved storage content is not erased by this action.'};
+    if (message.type === 'disconnect' || message.type === 'erase_extension_data') {
+      const config = await settings();
+      let revoked = !config.token;
+      if(config.token)try {await disconnect(config);revoked=true;}catch{}
+      const credential = await contentHash({token:config.token});
+      await save({token:'',tokenSavedAt:'',supabaseKey:'',consent:false,consentRevision:0,connectionStatus:null,lastCapture:null,
+        queue:config.queue.filter(item=>item.endpoint !== config.endpoint || item.credential !== credential)});
+      if(message.type === 'erase_extension_data')await save({queue:[],history:[],sent:[],lastSent:{},queueNotice:''});
+      return {disconnected:true,revoked,erased:message.type==='erase_extension_data',remaining:'Saved conversations, memories, projects and files in SQLite, Drive or Supabase remain. Other devices and backups remain.',...(!revoked ? {warning:'Remote revocation could not be confirmed. Revoke this credential in Connections before using it elsewhere.'} : {})};
+    }
     if (message.type === 'clear_queue') {
       await save({queue:[],queueNotice:'Offline capture queue cleared. Saved content remains in your storage.'});
       return {ok:true};
