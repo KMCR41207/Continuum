@@ -27,3 +27,8 @@ it('rejects web client configuration, denied browser startup and broader scopes'
  expect(parseDesktopClient({installed:client})).toEqual(client);
  const oauth=new DriveOAuth(memoryStore(),'qa');await expect(oauth.authorize(client,async()=>false)).rejects.toThrow(/browser/);
 });
+it('F06: disconnect clears OS-stored credentials even when remote revocation is unavailable and reports it honestly',async()=>{
+ const store=memoryStore();await store.set('qa',JSON.stringify({access_token:'fixture',refresh_token:'fixture',expires_at:Date.now()+10000,account_id:'qa',client,scope:driveScope}));
+ const oauth=new DriveOAuth(store,'qa',async()=>{throw Error('offline');});
+ expect(await oauth.disconnect()).toMatchObject({disconnected:true,revoked:false});expect(await store.get('qa')).toBe(null);
+});

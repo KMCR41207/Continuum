@@ -74,8 +74,9 @@ export class DriveOAuth{
  }
  async disconnect(){
   const tokens=await this.credentials();
-  const response=await this.fetcher('https://oauth2.googleapis.com/revoke',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({token:tokens.refresh_token}),redirect:'error',signal:AbortSignal.timeout(15000)});
-  if(!response.ok)throw Error('Google revocation failed; credentials retained for retry');
-  await this.store.delete(this.profile);return {disconnected:true,revoked:true};
+  let revoked=false;
+  try{const response=await this.fetcher('https://oauth2.googleapis.com/revoke',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({token:tokens.refresh_token}),redirect:'error',signal:AbortSignal.timeout(15000)});revoked=response.ok;}
+  catch{}finally{await this.store.delete(this.profile);}
+  return {disconnected:true,revoked,...(!revoked?{warning:'Local OAuth credentials removed, but Google revocation was not confirmed. Remove Continuum access in your Google account connected-app settings.'}:{})};
  }
 }

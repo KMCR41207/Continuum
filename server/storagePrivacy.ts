@@ -55,3 +55,12 @@ export async function forgetDestination(home:string,token:string,env:NodeJS.Proc
  if(saved.trim()===token){await unlink(join(base,'token')).catch(()=>{});await unlink(join(base,'device.json')).catch(()=>{});}
  return {queues_cleared:cleared,remaining:'Stored conversations, memories, files, projects and SQLite remain. Other destination queues, other devices and backups remain. Remove any environment-supplied credential separately.'};
 }
+export async function forgetDriveProfile(home:string,profile:string,account:string){
+ const dir=join(home,'.continuum','projects');
+ for(const name of await readdir(dir).catch(()=>[] as string[])){
+  if(!name.endsWith('.json')||!uuid.test(name.slice(0,-5)))continue;
+  const binding=await readFile(join(dir,name),'utf8').then(JSON.parse).catch(()=>null);
+  if(binding?.provider==='drive'&&binding.drive_profile===profile&&binding.drive_account===account&&binding.token)
+    await forgetDestination(home,binding.token,{CONTINUUM_STORAGE_PROVIDER:'drive',CONTINUUM_DRIVE_ACCOUNT:account});
+ }
+}

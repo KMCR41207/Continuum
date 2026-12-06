@@ -360,6 +360,7 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
         const cache=new DriveCache(driveCachePath(ctx.home,credential.account_id),credential.account_id);
         try{cache.clearQueue();cache.local.database.prepare('UPDATE credentials SET revoked=1').run();}finally{cache.close();}
         const result=await oauth.disconnect();await writePrivate(metadataPath,JSON.stringify({...metadata,connected:false}));
+        await (await import('./storagePrivacy.ts')).forgetDriveProfile(ctx.home,profile,credential.account_id);
         return {...result,remaining:'Drive event files and this account local cache, memories and projects remain. Other devices and backups remain. Stored OAuth credentials were removed.'};
       }
       if(action==='erase'){
