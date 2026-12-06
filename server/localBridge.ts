@@ -19,7 +19,7 @@ export async function startLocalBridge(options:{path:string;project:string;owner
  storage.database.exec(`CREATE TABLE IF NOT EXISTS bridge_clients(hash TEXT PRIMARY KEY REFERENCES credentials(hash) ON DELETE CASCADE,origin TEXT NOT NULL)`);
  let pairCode:string|null=randomBytes(24).toString('base64url');
  const expires=Date.now()+300000;
- const operations=new Set([...localRecordOperations,'get_project_state','get_project_updates','start_session','publish_progress','end_session','status','test_connection','list_projects']);
+ const operations=new Set([...localRecordOperations,'get_project_state','get_project_updates','start_session','publish_progress','end_session','status','test_connection','list_projects','disconnect']);
  const counts=new Map<string,{count:number;until:number}>();
  const server=createServer(async(req,res)=>{
   const address=server.address();

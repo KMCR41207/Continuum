@@ -3,6 +3,16 @@ import { test, expect, type Page } from "@playwright/test";
 const w = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   u = "11111111-1111-4111-8111-111111111111",
   p = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+test('F06 erasure requires typed workspace confirmation and lists the selected storage scope',async({page})=>{
+ const calls=await fixture(page);await page.goto('/app/security');
+ const region=page.getByRole('region',{name:'Erase my data'});
+ await expect(region).toContainText('Other workspaces');
+ await region.getByRole('button',{name:'Erase my data'}).click();
+ expect(calls.filter(c=>c.name==='erase_owned_workspace')).toHaveLength(0);
+ await region.getByLabel('Confirm workspace UUID').fill(w);
+ await region.getByRole('button',{name:'Erase my data'}).click();
+ await expect.poll(()=>calls.filter(c=>c.name==='erase_owned_workspace').length).toBe(1);
+});
 test('project synchronization shows acknowledged history, conflict and storage errors',async({page})=>{
  await fixture(page);let reads=0;let fail=false;
  await page.route('**/rest/v1/project_updates**',async route=>{

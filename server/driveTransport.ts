@@ -46,6 +46,7 @@ export class DriveTransport{
   finally{reader.releaseLock();}
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
  }
+ async delete(fileId:string){await this.request(`/files/${validId(fileId)}`,{method:'DELETE'});return {deleted:true};}
  async list(pageToken?:string):Promise<{files:DriveFile[];nextPageToken?:string}>{
   const query=new URLSearchParams({spaces:'appDataFolder',pageSize:'100',q:"trashed = false and appProperties has { key='continuum' and value='event-v1' }",fields:'nextPageToken,files(id,appProperties,trashed)'});if(pageToken)query.set('pageToken',pageToken);
   return (await this.request('/files?'+query)).json();

@@ -36,7 +36,11 @@ export function LocalWorkspace(){
     <button className="button secondary" disabled={busy} onClick={()=>void load('search_conversations')}>Conversations</button>
     <button className="button secondary" disabled={busy} onClick={()=>void load('search_memory')}>Approved memories</button>
     <button className="button secondary" disabled={busy} onClick={()=>void load('list_project_files')}>Files</button>
-    <button className="button secondary" disabled={busy} onClick={()=>{sessionStorage.removeItem('continuum-local-pair');setPair(null);setRecords([]);setDetail(null);}}>Disconnect this tab</button>
+    <button className="button secondary" disabled={busy} onClick={()=>void perform(async()=>{
+      let revoked=false;
+      try{await request('disconnect');revoked=true;}finally{sessionStorage.removeItem('continuum-local-pair');setPair(null);setRecords([]);setDetail(null);
+        setNotice(revoked?'Browser credential revoked. Stored local conversations, memories, files and SQLite remain.':'Browser credential removed from this tab; runtime revocation was not confirmed. Revoke it through the CLI. Stored SQLite content remains.');}
+    })}>Disconnect this tab</button>
    </div><p>Revocation: <code>continuum storage clients --project UUID</code>, then <code>continuum storage revoke --project UUID --id CLIENT_ID --approve</code>.</p></section>
    <section className="app-section"><h2>Saved records</h2>{records.map(record=><article key={record.id}><button className="button secondary" disabled={busy} onClick={()=>void perform(async()=>{setDetail(record.messages===undefined&&record.platform?await request('get_conversation',{id:record.id}):record);})}>{record.title||record.content||record.name}</button></article>)}
     {detail&&<pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify(detail,null,2)}</pre>}

@@ -25,6 +25,10 @@ export async function callDrive(home:string,profile:string,account:string,token:
   cache.local.invoke(token,'status');
   const scope=cache.local.database.prepare('SELECT project_id FROM credentials WHERE hash=?').get(createHash('sha256').update(token).digest('hex'));
   if(args.project_id&&scope?.project_id!==args.project_id)throw Error('Project access denied');
+  if(operation==='disconnect'){
+    cache.clearQueue(String(scope!.project_id));cache.local.revoke(token);
+    return {revoked:true,remaining:'Local cache, saved Drive events and memories remain. Use drive disconnect to revoke this Google OAuth profile.'};
+  }
   const transport=new DriveTransport(authorization,account);
   let syncError=false;
   const writing=['start_session','publish_progress','end_session','capture_conversation','save_memory','save_project_note','update_memory','save_project_file','delete_record','save_preferences'].includes(operation);

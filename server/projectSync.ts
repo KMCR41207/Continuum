@@ -10,6 +10,7 @@ import {
 import { join, resolve, dirname } from "node:path";
 import { execFileSync } from "node:child_process";
 import { findProjectConfig } from "./projectConfig.ts";
+import {destinationFingerprint} from './storagePrivacy.ts';
 import {
   readToken,
   gatewayEnv,
@@ -161,7 +162,7 @@ export async function projectSync(argv: string[], ctx: CliContext) {
     const now=Date.now(),before=state.pending.length;
     state.pending=state.pending.map(item=>({...item,queuedAt:Number.isFinite(item.queuedAt)?item.queuedAt:now})).filter(item=>item.queuedAt!>now-7*86400000);
     if(before!==state.pending.length)state.queue_notice=`${before-state.pending.length} offline checkpoint(s) expired after 7 days. Saved content remains.`;
-    state.destination=createHash('sha256').update(JSON.stringify([env.CONTINUUM_STORAGE_PROVIDER||'supabase',env.CONTINUUM_API_URL||'',env.CONTINUUM_SUPABASE_URL||'',token,env.CONTINUUM_DRIVE_ACCOUNT||''])).digest('hex');
+    state.destination=destinationFingerprint(env,token);
     await save();
     if(state.queue_notice)ctx.log?.(state.queue_notice);
     if(action==='clear-queue'){

@@ -627,6 +627,30 @@ export function SecurityPage() {
       <Heading title="Security and data">
         Your account, processing consent and deletion controls.
       </Heading>
+      {!selfHosted && workspace && <section className="app-section" aria-label="Erase my data">
+        <h2>Erase my data</h2>
+        <p>This action erases the selected personal-database workspace: <strong>{workspace.name}</strong> ({workspace.id}). It requires its owner and is blocked while other members remain.</p>
+        <ul><li>Deleted: this workspace, projects, conversations, messages, memories, scoped credentials, progress, jobs and cascading relay records.</li>
+          <li>Other workspaces, your sign-in account, exports, other devices and provider backups remain. This does not erase SQLite or Drive.</li></ul>
+        <p>Stored memories never auto-expire. Disconnecting keeps stored content. Erasure is separate and cannot be undone here. Migration 023 must be reviewed and applied to your own database before this action is available.</p>
+        <form onSubmit={async event=>{
+          event.preventDefault();const confirmation=String(new FormData(event.currentTarget).get('confirmation')||'');
+          if(confirmation!==workspace.id){setError('Type the exact workspace UUID to confirm.');return;}
+          setBusy(true);setError('');setNotice('');
+          try{const result=await db().rpc('erase_owned_workspace',{p_workspace:workspace.id,p_confirmation:confirmation});
+            if(result.error)throw result.error;if(result.data?.erased!==true)throw Error('Erasure was not acknowledged.');
+            await reload();setNotice('Selected workspace data erased. Other workspaces, account, devices and backups remain.');
+          }catch(error){setError(errorMessage(error));}finally{setBusy(false);}
+        }}>
+          <label>Confirm workspace UUID<input name="confirmation" required pattern={workspace.id} autoComplete="off"/></label>
+          <button className="button" disabled={busy}>Erase my data</button>
+        </form>
+        <details><summary>Local SQLite and Google Drive erasure</summary>
+          <p>Source preview only. Local SQLite erasure deletes the selected project records, files, preferences, progress and credentials on this device. Drive erasure deletes the selected project event files in appDataFolder and its local cache records. Neither deletes other projects, other devices or backups. Disconnect other Drive devices first to prevent their cached copies recreating data.</p>
+          <pre><code>{'continuum storage erase --project PROJECT_UUID --confirm PROJECT_UUID --approve\ncontinuum drive erase --project PROJECT_UUID --confirm PROJECT_UUID --approve'}</code></pre>
+          <p>Local SQLite, Drive caches and offline queues are plaintext at the application layer. Device encryption may provide additional protection. Logical deletion is not forensic erasure.</p>
+        </details>
+      </section>}
       {error && <Notice error>{error}</Notice>}
       {notice && <Notice>{notice}</Notice>}
       <section className="app-section">

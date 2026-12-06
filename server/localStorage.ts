@@ -71,6 +71,7 @@ export class LocalStorage {
       const key = digest(token);
       const credential = this.database.prepare("SELECT * FROM credentials WHERE hash=? AND revoked=0").get(key);
       if (!credential) throw Error("Invalid or revoked local credential");
+      if(operation==='disconnect'){this.revoke(token);return {revoked:true,remaining:'Stored local content remains.'};}
       if (operation === "status" || operation === "test_connection") return { connected: true, provider: "local", permissions:{retrieval:Boolean(credential.retrieval),writing:Boolean(credential.writing),capture:Boolean(credential.capture)}, capabilities: { offline: true, cross_device: false, browser_bridge: true, sync: true,conversations:true,memories:true,files:true,preferences:true,relay:false,semantic_search:false } };
       if (operation === 'list_projects') {
         if(!credential.retrieval) throw Error('Retrieval permission required');

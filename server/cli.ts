@@ -277,11 +277,13 @@ Usage: continuum <command> [options]   (add --json for machine-readable output)
   configure-storage --provider local --approve [--name NAME]  Create an offline project
   configure-storage --provider drive --approve [--profile NAME]  Create a Drive preview project
   storage export|delete --project UUID [--approve]  Export or delete local project
+  storage erase --project UUID --confirm UUID --approve  Explicitly erase selected local project
   storage restore --file BACKUP_JSON --approve  Restore into a clean local runtime
   storage bridge --project UUID --origin ORIGIN --approve  Pair a local browser client
   storage clients|revoke|approve-memory --project UUID [--id ID] [--approve]
   drive connect --client-file PRIVATE_JSON [--profile NAME]  Authorize Drive app data
   drive status|disconnect --approve [--profile NAME]  Inspect or revoke Drive access
+  drive erase --project UUID --confirm UUID --approve  Erase selected Drive project and cache
   drive join --project UUID --approve [--profile NAME]  Pair this device with a Drive project
   drive sync --project UUID  Retry pending Drive events and retrieve changes
   setup-ide --approve [--hooks codex,cursor]  Install project adapters
@@ -353,7 +355,22 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
       }
       if(action==='disconnect'){
         if(!takeFlag(args,'--approve'))throw Error('Use --approve to revoke this Drive profile');
-        const result=await oauth.disconnect();await writePrivate(metadataPath,JSON.stringify({...metadata,connected:false}));return result;
+        const credential=await oauth.credentials();
+        const {DriveCache}=await import('./driveCache.ts');const {driveCachePath}=await import('./driveRuntime.ts');
+        const cache=new DriveCache(driveCachePath(ctx.home,credential.account_id),credential.account_id);
+        try{cache.clearQueue();cache.local.database.prepare('UPDATE credentials SET revoked=1').run();}finally{cache.close();}
+        const result=await oauth.disconnect();await writePrivate(metadataPath,JSON.stringify({...metadata,connected:false}));
+        return {...result,remaining:'Drive event files and this account local cache, memories and projects remain. Other devices and backups remain. Stored OAuth credentials were removed.'};
+      }
+      if(action==='erase'){
+        const project=takeOption(args,'--project'),confirmation=takeOption(args,'--confirm');
+        if(!project||!takeFlag(args,'--approve')||confirmation!==project)throw Error('Use --project UUID --confirm SAME_UUID --approve to erase this selected Drive project');
+        const credential=await oauth.credentials();
+        const {readBinding}=await import('./storageBindings.ts');const binding=readBinding(ctx.home,project);
+        if(binding?.provider!=='drive'||binding.drive_profile!==profile||binding.drive_account!==credential.account_id)throw Error('Selected project does not match this Drive profile');
+        const {DriveCache}=await import('./driveCache.ts');const {driveCachePath}=await import('./driveRuntime.ts');const {DriveTransport}=await import('./driveTransport.ts');const {eraseDriveProject,forgetDestination}=await import('./storagePrivacy.ts');
+        const cache=new DriveCache(driveCachePath(ctx.home,credential.account_id),credential.account_id);
+        try{const result=await eraseDriveProject(cache,new DriveTransport(oauth,credential.account_id),project,confirmation);await forgetDestination(ctx.home,binding.token,{CONTINUUM_STORAGE_PROVIDER:'drive',CONTINUUM_DRIVE_ACCOUNT:credential.account_id});return result;}finally{cache.close();}
       }
       throw Error('Use drive connect --client-file PRIVATE_JSON | status | disconnect --approve [--profile NAME]');
     }
@@ -402,6 +419,11 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
           return {revoked:result.changes===1,id};
         }
         if (action === 'export') return storage.exportProject(project);
+        if(action==='erase'){
+          if(!takeFlag(args,'--approve'))throw Error('Use --approve and --confirm PROJECT_UUID after reviewing the selected storage erasure list');
+          const confirmation=takeOption(args,'--confirm')||'';const {eraseLocalProject,forgetDestination}=await import('./storagePrivacy.ts');
+          const result=eraseLocalProject(storage,project,confirmation);await forgetDestination(ctx.home,token,{CONTINUUM_STORAGE_PROVIDER:'local'});return result;
+        }
         if (action === 'delete' && takeFlag(args, '--approve')) {
           storage.deleteProject(project); return { deleted: true, project_id: project };
         }
@@ -646,12 +668,15 @@ async function login(args: string[], ctx: CliContext) {
 
 async function logout(ctx: CliContext) {
   const paths = statePaths(ctx.home);
+  const token=await readToken(ctx.home,ctx.env);
+  const env=await gatewayEnv(ctx.home,ctx.env,token);
   let revoked = false;
   try { await ctx.call("disconnect"); revoked = true; }
-  catch (error) { ctx.log(`[continuum] token could not be revoked remotely: ${error instanceof Error ? error.message : error}`); }
+  catch { ctx.log('[continuum] Remote revocation was not confirmed. Revoke the credential in Connections; stored content remains.'); }
+  const privacy=token ? await (await import('./storagePrivacy.ts')).forgetDestination(ctx.home,token,env) : {};
   await rm(paths.token, { force: true });
   await rm(paths.device, { force: true });
-  return { logged_out: true, revoked };
+  return { logged_out: true, revoked,...privacy };
 }
 
 /** Records the heartbeat; a revoked device loses its stored token. */

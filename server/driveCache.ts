@@ -65,8 +65,8 @@ export class DriveCache{
   if(expired.changes)db.prepare("INSERT OR REPLACE INTO drive_meta VALUES('queue_notice',?)").run(`${expired.changes} offline transfer(s) expired after 7 days. Stored content remains local; these events will not upload.`);
   return {pending:Number(db.prepare('SELECT count(*) AS n FROM drive_events WHERE pending=1').get()!.n),discarded:Number(db.prepare('SELECT count(*) AS n FROM drive_events WHERE pending=2').get()!.n),queue_notice:db.prepare("SELECT value FROM drive_meta WHERE key='queue_notice'").get()?.value??null,last_sync:db.prepare("SELECT value FROM drive_meta WHERE key='last_sync'").get()?.value??null,remote_deletions_detected:Boolean(db.prepare("SELECT 1 FROM drive_meta WHERE key='removed_remote_file'").get()),conflicts:db.prepare('SELECT DISTINCT record_id FROM drive_record_variants').all().filter(x=>this.recordHeads(String(x.record_id)).length>1).length};
  }
- clearQueue(){
-  this.local.database.prepare('UPDATE drive_events SET pending=2 WHERE pending=1').run();
+ clearQueue(project?:string){
+  this.local.database.prepare(`UPDATE drive_events SET pending=2 WHERE pending=1${project?' AND project_id=?':''}`).run(...(project?[project]:[]));
   this.local.database.prepare("INSERT OR REPLACE INTO drive_meta VALUES('queue_notice',?)").run('Offline transfer queue cleared. Stored local and Drive content remains.');
   return this.status();
  }

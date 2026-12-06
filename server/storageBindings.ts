@@ -6,6 +6,7 @@ function path(home:string,id:string){if(!uuid.test(id))throw Error('Invalid proj
 export function readBinding(home:string,id:string):StorageBinding|null{
  const file=path(home,id);if(!existsSync(file))return null;
  const binding=JSON.parse(readFileSync(file,'utf8'));
+ if(binding?.disconnected)throw Error('Project is disconnected; reconnect explicitly. Stored content remains. No fallback performed.');
  if(!binding||!['local','supabase','drive'].includes(binding.provider)||!/^ctm_[a-f0-9]{64}$/.test(binding.token))throw Error('Invalid canonical storage binding; no fallback');
  if(binding.provider==='drive'&&(!/^[a-zA-Z0-9_-]{1,100}$/.test(binding.drive_profile??'')||typeof binding.drive_account!=='string'||!binding.drive_account||binding.drive_account.length>200))throw Error('Invalid canonical Drive account; no fallback');
  return binding;
