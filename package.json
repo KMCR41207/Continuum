@@ -24,7 +24,9 @@
     "build": "tsc --noEmit && vite build --configLoader runner",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --configLoader runner",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "security:scan": "node scripts/security-scan.mjs",
+    "compose:safe": "node scripts/compose-safe.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "^2.4.0",
@@ -64,4 +66,3 @@
     }
   }
 }
-
