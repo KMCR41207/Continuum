@@ -1,11 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 let state={};let listener;let uploads=0;
-globalThis.chrome={storage:{local:{get:async()=>state,set:async value=>{state={...state,...value};},setAccessLevel:async()=>{}}},runtime:{onMessage:{addListener:fn=>{listener=fn;}},onInstalled:{addListener:()=>{}}},alarms:{create:()=>{},onAlarm:{addListener:()=>{}}}};
+globalThis.chrome={storage:{local:{get:async()=>state,set:async value=>{state={...state,...value};},setAccessLevel:async()=>{}}},runtime:{id:"fixture",getURL:path=>"chrome-extension://fixture/"+path,onMessage:{addListener:fn=>{listener=fn;}},onInstalled:{addListener:()=>{}}},alarms:{create:()=>{},onAlarm:{addListener:()=>{}}}};
 globalThis.fetch=async()=>{uploads++;return new Response(JSON.stringify({id:'fixture-conversation'}));};
 const {settings}=await import('../../apps/browser-extension/src/lib/storage.js');
 await import('../../apps/browser-extension/src/background.js');
-const send=()=>new Promise(resolve=>listener({type:'capture',automatic:false,messages:[{role:'user',content:'Private fixture'}]}, {tab:{id:1},url:'https://chatgpt.com/c/fixture'},resolve));
+const send=()=>new Promise(resolve=>listener({type:'capture',automatic:false,messages:[{role:'user',content:'Private fixture'}]}, {id:"fixture",tab:{id:1},url:'https://chatgpt.com/c/fixture'},resolve));
 test('F05: credentials alone and legacy prechecked consent cannot authorize capture',async()=>{
  state={token:'fixture-token',endpoint:'http://127.0.0.1:1'};
  const cfg=await settings();

@@ -85,6 +85,20 @@ async function flush() {
 }
 
 api.runtime.onMessage.addListener((message, sender, respond) => {
+  const controls = ['set_project','flush','validate'];
+  if (!message || typeof message !== 'object' || !['status','capture',...controls].includes(message.type)) {
+    respond({error:'Unsupported message'});return false;
+  }
+  const sameExtension = Boolean(api.runtime.id && sender?.id === api.runtime.id);
+  const trustedPage = sameExtension && ['popup.html','options.html'].some(path=>sender.url === api.runtime.getURL(path));
+  let chatSender = false;
+  try {
+    const url = new URL(sender?.url);
+    chatSender = sameExtension && Boolean(sender.tab) && url.protocol === 'https:' && !url.username && !url.password && ['chatgpt.com','claude.ai'].includes(url.hostname);
+  } catch {}
+  if (controls.includes(message.type) ? !trustedPage : message.type === 'capture' ? !chatSender : !trustedPage && !chatSender) {
+    respond({error:'Invalid sender'});return false;
+  }
   // Status queries are read-only — handle immediately outside the serial queue
   // to avoid hanging if the queue is blocked or the SW just woke up.
   if (message.type === "status") {

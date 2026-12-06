@@ -19,7 +19,7 @@ test("background capture enforces consent, platform, pause, automatic opt-in, au
         },
       },
     },
-    runtime: {
+    runtime: { id: "fixture", getURL: path => "chrome-extension://fixture/"+path,
       onMessage: { addListener: (cb) => { listener = cb; } },
       onInstalled: { addListener: () => {} },
     },
@@ -40,7 +40,7 @@ test("background capture enforces consent, platform, pause, automatic opt-in, au
     messages: [{ role: "user", content: "I prefer concise explanations for my future work." }],
     automatic: false,
   };
-  const sender = { tab: { id: 1 }, url: "https://chatgpt.com/c/visible" };
+  const sender = { id: "fixture", tab: { id: 1 }, url: "https://chatgpt.com/c/visible" };
   const send = (input = message, origin = sender) =>
     new Promise((resolve) => listener(input, origin, resolve));
 
@@ -68,7 +68,7 @@ test("background capture enforces consent, platform, pause, automatic opt-in, au
   assert.ok((await send({ ...message, automatic: true })).error);
 
   // Claude tab with chatgpt-only config — should error
-  assert.ok((await send(message, { tab: { id: 2 }, url: "https://claude.ai/chat/visible" })).error);
+  assert.ok((await send(message, { id: "fixture", tab: { id: 2 }, url: "https://claude.ai/chat/visible" })).error);
   assert.equal(requests.length, 0);
 
   // Valid capture — chatgpt enabled, manual

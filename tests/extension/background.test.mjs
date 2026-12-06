@@ -35,7 +35,7 @@ globalThis.chrome = {
       setAccessLevel: strictAccessLevel,
     },
   },
-  runtime: {
+  runtime: { id: "fixture", getURL: path => "chrome-extension://fixture/"+path,
     onMessage: { addListener: (cb) => { listener = cb; } },
     onInstalled: { addListener: () => {} },
   },
@@ -57,8 +57,8 @@ test("service worker startup restricts token and transcript storage to trusted c
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-const chatgptSender = { tab: { id: 1 }, url: "https://chatgpt.com/c/abc" };
-const claudeSender  = { tab: { id: 2 }, url: "https://claude.ai/chat/xyz" };
+const chatgptSender = { id: "fixture", tab: { id: 1 }, url: "https://chatgpt.com/c/abc" };
+const claudeSender  = { id: "fixture", tab: { id: 2 }, url: "https://claude.ai/chat/xyz" };
 
 function baseState(overrides = {}) {
   return {
@@ -79,7 +79,7 @@ function baseState(overrides = {}) {
   };
 }
 
-function send(msg, sender = chatgptSender) {
+function send(msg, sender = ['set_project','flush','validate'].includes(msg.type) ? {id:'fixture',url:'chrome-extension://fixture/popup.html'} : chatgptSender) {
   return new Promise((resolve) => listener(msg, sender, resolve));
 }
 
@@ -314,7 +314,7 @@ test("direct mode: a Supabase endpoint calls agent_request with the publishable 
   resetRequests();
   fetchShouldFail = false;
   state = baseState({ endpoint: "https://abcdefgh.supabase.co", supabaseKey: "sb_publishable_testkey" });
-  const sender = { tab: { id: 9 }, url: "https://chatgpt.com/g/g-p-6f2a-atlas-launch/c/1234-abcd" };
+  const sender = { id: "fixture", tab: { id: 9 }, url: "https://chatgpt.com/g/g-p-6f2a-atlas-launch/c/1234-abcd" };
   const result = await send(capture("direct-mode"), sender);
   assert.ok(!result.error, JSON.stringify(result));
   const last = requests.at(-1);
@@ -339,13 +339,13 @@ test("direct mode refuses secret and service_role keys before sending anything",
 test("pages without a chat address are not captured; newer snapshots replace queued older ones", async () => {
   resetRequests();
   state = baseState();
-  const noId = await send(capture("no-id"), { tab: { id: 3 }, url: "https://chatgpt.com/" });
+  const noId = await send(capture("no-id"), { id: "fixture", tab: { id: 3 }, url: "https://chatgpt.com/" });
   assert.equal(noId.pending, true);
   assert.equal(noId.error, undefined);
   assert.equal(requests.length, 0);
 
   fetchShouldFail = true;
-  const sender = { tab: { id: 4 }, url: "https://claude.ai/chat/same-chat" };
+  const sender = { id: "fixture", tab: { id: 4 }, url: "https://claude.ai/chat/same-chat" };
   await send(capture("first-snapshot"), sender);
   await send(capture("second-snapshot"), sender);
   fetchShouldFail = false;
@@ -358,7 +358,7 @@ test("SPA captures use the current chat address while the sender retains the ori
   resetRequests();
   fetchShouldFail = false;
   state = baseState();
-  const original = { tab: { id: 5 }, url: "https://chatgpt.com/" };
+  const original = { id: "fixture", tab: { id: 5 }, url: "https://chatgpt.com/" };
   const url = "https://chatgpt.com/c/newly-saved";
   assert.match((await send(capture("saved-after-navigation", { url }), original)).status, /Saved/);
   assert.equal(requests.at(-1).body.conversation.metadata.url, url);
