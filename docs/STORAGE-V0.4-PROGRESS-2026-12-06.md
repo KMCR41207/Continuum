@@ -1,5 +1,7 @@
 # Storage v0.4.0 progress — 6 December 2026
 
+> Subsequent owner-approved website/API deployment completed on 6 December: [actual production checks and retained limitations](PRODUCTION-DEPLOYMENT-2026-12-06.md). The no-push/no-deployment statements below describe this earlier implementation checkpoint. v0.4.0 and Drive public availability remain incomplete; npm was not published.
+
 **Incomplete, source preview only.** Public npm 0.3.0 and production services are unchanged. No hosted SQL, push, deployment or npm publication occurred. This report supersedes the 5 December preview descriptions where they differ.
 
 ## Provider completion matrix
