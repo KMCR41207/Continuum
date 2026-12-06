@@ -2,6 +2,8 @@
 
 Status: partial implementation, unreleased. This document does not declare the requested Local + Drive release complete.
 
+**Historical 5 December baseline.** The [6 December provider matrix and validation report](STORAGE-V0.4-PROGRESS-2026-12-06.md) supersedes implementation and test statements below. v0.4.0 remains incomplete and unreleased.
+
 ## Implemented
 
 The existing gateway now supports explicit `local` storage alongside the unchanged Supabase path. The five synchronization MCP tool names are unchanged. Unsupported providers fail instead of falling back. Local storage uses Node's built-in SQLite at the existing minimum Node 22.16.0; no dependency or engine increase was made. SQLite remains experimental on that minimum version.
