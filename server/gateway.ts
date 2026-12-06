@@ -162,10 +162,11 @@ export function createGateway(env: NodeJS.ProcessEnv = process.env): AgentCall {
         "Continuum is unavailable. Check the endpoint and network, then retry. No successful sync was confirmed.",
       );
     }
-    if (!response.ok)
-      throw new Error(
-        `Continuum request failed (${response.status}). Check database migrations and publishable key.`,
-      );
+    if (!response.ok) {
+      const detail = await response.json().catch(()=>null);
+      const code = detail?.code === 'PGRST202' ? 'schema_unavailable' : response.status===401 ? 'unauthorized' : response.status===403 ? 'forbidden' : response.status===429 ? 'rate_limited' : 'unavailable';
+      throw new AgentError('Continuum request denied or unavailable; verify the destination and storage configuration.',code);
+    }
     const result = await response.json();
     if (result && typeof result === "object" && "error" in result)
       throw new AgentError(`${result.code}: ${result.error}`, String(result.code));

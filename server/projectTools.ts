@@ -1,6 +1,15 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { AgentCall } from "./gateway.ts";
+import {AgentError} from './gateway.ts';
+const safeErrors:Record<string,string>={
+  unauthorized:'Credential rejected. Reconnect using a scoped credential from the selected storage.',
+  forbidden:'Project permission denied. Check the selected project and scoped grants.',
+  device_revoked:'This device was revoked. Reconnect with owner approval.',
+  rate_limited:'Rate limited. Retry later; retain any queued checkpoint.',
+  schema_unavailable:'Synchronization RPC is missing. Review storage migrations and schema cache.',
+  unavailable:'Storage or network unavailable. Check the configured destination and retry.',
+};
 export function registerProjectTools(server: McpServer, call: AgentCall) {
   for (const name of [
     "get_project_state",
@@ -42,13 +51,14 @@ export function registerProjectTools(server: McpServer, call: AgentCall) {
               },
             ],
           };
-        } catch {
+        } catch (error) {
+          const code = error instanceof AgentError && safeErrors[error.code] ? error.code : 'unavailable';
           return {
             isError: true,
             content: [
               {
                 type: "text" as const,
-                text: "Project synchronization failed; no persistence acknowledged.",
+                text: JSON.stringify({code,operation:name,error:safeErrors[code],persistence_acknowledged:false}),
               },
             ],
           };
