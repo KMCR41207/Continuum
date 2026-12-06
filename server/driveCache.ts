@@ -39,6 +39,13 @@ export class DriveCache{
    if(!mutations.has(operation))return Array.isArray(result)?result:{...result,provider:'drive',revision_scope:'local-cache',sync_status:this.status()};
    const pid=String(args.project_id??this.local.database.prepare('SELECT project_id FROM credentials WHERE hash=?').get(hash(token))?.project_id);
    const project=this.local.database.prepare('SELECT name FROM projects WHERE id=?').get(pid);if(!project)throw Error('Project unavailable');
+   // Two offline devices capturing the same source must choose the same record ID.
+   const created=result.id?this.local.database.prepare('SELECT * FROM records WHERE id=? AND project_id=?').get(String(result.id),pid):undefined;
+   if(created?.external_key&&Number(created.version)===1&&!this.local.database.prepare('SELECT 1 FROM drive_record_variants WHERE record_id=?').get(String(created.id))){
+    const digest=hash(JSON.stringify([this.account,pid,created.kind,created.external_key]));
+    const stable=`${digest.slice(0,8)}-${digest.slice(8,12)}-8${digest.slice(13,16)}-8${digest.slice(17,20)}-${digest.slice(20,32)}`;
+    this.local.database.prepare('UPDATE records SET id=? WHERE id=? AND project_id=?').run(stable,String(created.id),pid);result.id=stable;
+   }
    const source=hash(JSON.stringify([token,operation,result.id??args.session_id,result.version??result.revision??0,args.idempotency_key??null]));
    if(!this.local.database.prepare('SELECT 1 FROM drive_events WHERE source_key=?').get(source)){
     const record=result.id?this.local.database.prepare('SELECT * FROM records WHERE id=? AND project_id=?').get(String(result.id),pid):undefined;
@@ -67,18 +74,19 @@ export class DriveCache{
    if(event.operation==='publish_progress'||event.operation==='end_session'){
     const sid=z.uuid().parse(event.args.session_id),idempotency=z.uuid().parse(event.args.idempotency_key);
     const progress=event.args.progress;if(!progress||typeof progress!=='object'||Array.isArray(progress)||typeof (progress as any).summary!=='string')throw Error('Invalid remote checkpoint');
+    checkRecordPayload(progress,40000);
+    if(!Number.isSafeInteger(event.args.base_revision)||Number(event.args.base_revision)<0)throw Error('Invalid remote checkpoint cursor');
     const actor=hash('remote:'+event.account_id+':'+event.actor_id);
     // Actor IDs can span projects: use a project-specific, permanently revoked identity.
     const actorKey=hash(actor+':'+event.project_id);
     db.prepare('INSERT OR IGNORE INTO credentials(hash,project_id,revoked,retrieval,writing,capture) VALUES(?,?,1,0,0,0)').run(actorKey,event.project_id);
     db.prepare('INSERT OR IGNORE INTO sessions(id,credential,project_id) VALUES(?,?,?)').run(sid,actorKey,event.project_id);
-    const session=db.prepare('SELECT project_id,credential FROM sessions WHERE id=?').get(sid);
-    if(session?.project_id!==event.project_id||session.credential!==actorKey)throw Error('Remote session identity collision');
     if(event.operation==='end_session'&&!['completed','interrupted'].includes(String(event.args.status??'completed')))throw Error('Invalid remote session status');
     const current=Number(db.prepare('SELECT revision FROM projects WHERE id=?').get(event.project_id)!.revision);revision=current+1;
     const payload={...(progress as object),drive_event:{event_id:event.event_id,actor_id:event.actor_id,lamport:event.lamport,source_base_revision:event.args.base_revision}};
     db.prepare('INSERT INTO updates VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run(event.event_id,event.project_id,actorKey,sid,revision,current,idempotency,JSON.stringify(payload),1,event.operation,event.operation==='end_session'?String(event.args.status??'completed'):null,event.created_at);
     db.prepare('UPDATE projects SET revision=? WHERE id=?').run(revision,event.project_id);
+    if(event.operation==='end_session')db.prepare('UPDATE sessions SET status=? WHERE id=? AND credential=? AND project_id=?').run(String(event.args.status??'completed'),sid,actorKey,event.project_id);
    }
    db.prepare('INSERT INTO drive_events(event_id,project_id,actor_id,lamport,envelope,pending,file_id,cache_revision) VALUES(?,?,?,?,?,0,?,?)').run(event.event_id,event.project_id,event.actor_id,event.lamport,JSON.stringify(event),fileId,revision);
    if(event.record)this.applyRecord(event);
@@ -98,6 +106,7 @@ export class DriveCache{
   for(const parent of event.record_parents??[]){const known=db.prepare('SELECT record_id FROM drive_record_variants WHERE event_id=?').get(parent);if(known&&known.record_id!==r.id)throw Error('Cross-record event parent denied');}
   const old=db.prepare('SELECT * FROM records WHERE id=?').get(String(r.id));
   if(old&&old.project_id!==event.project_id)throw Error('Cross-project record denied');
+  if(old&&old.kind!==r.kind)throw Error('Record type cannot change');
   db.prepare('INSERT OR IGNORE INTO drive_record_variants VALUES(?,?,?)').run(String(r.id),event.event_id,JSON.stringify(r));
   const heads=this.recordHeads(String(r.id));
   const variants=heads.map(x=>x.record!);

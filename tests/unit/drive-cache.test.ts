@@ -100,3 +100,15 @@ it('atomically retains independent native-process progress and outbox events',as
  expect(s.status().pending).toBe(4);
  expect(s.local.database.prepare('SELECT count(DISTINCT lamport) AS n FROM drive_events').get()!.n).toBe(4);
 });
+it('merges the same conversation captured independently by two offline devices without identity collisions',async()=>{
+ const a=cache().s,b=cache().s,remote=cloud(),project_id=randomUUID(),token='a'.repeat(64);
+ a.attach(project_id,'QA',token);b.attach(project_id,'QA',token);
+ const conversation={title:'Shared source',platform:'chatgpt',metadata:{source_url:'https://chatgpt.com/c/shared-source'},messages:[{role:'user',content:'Start'}]};
+ const first=a.execute(token,'capture_conversation',{conversation}) as any;
+ const second=b.execute(token,'capture_conversation',{conversation:{...conversation,messages:[...conversation.messages,{role:'assistant',content:'Continued offline'}]}}) as any;
+ expect(first.id).toBe(second.id);
+ await a.sync(remote);await b.sync(remote);a.local.database.prepare("DELETE FROM drive_meta WHERE key='cursor'").run();await a.sync(remote);
+ expect(a.execute(token,'search_conversations',{})).toHaveLength(1);expect(b.execute(token,'search_conversations',{})).toHaveLength(1);
+ const left=a.execute(token,'get_conversation',{id:first.id}) as any,right=b.execute(token,'get_conversation',{id:first.id}) as any;
+ expect(left.messages).toEqual(right.messages);expect(left.conflict_versions).toHaveLength(2);
+});
