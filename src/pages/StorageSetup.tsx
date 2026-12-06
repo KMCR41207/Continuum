@@ -128,13 +128,15 @@ export function StorageSetup({ accountId }: { accountId: string }) {
         </div>
       </div>
       <section className="app-section" aria-label="Storage choices">
-        <h2>Choose where Continuum stores this project's data</h2>
+        <h2>Choose where your memory lives.</h2>
+        <p>Your projects, conversations and memories belong to you. Choose how Continuum stores and synchronizes your data.</p>
         <details>
           <summary>Local SQLite — CLI preview</summary>
           <p>Setup: Low. Data location: This device. Offline: Local agents. Cross-device: None by default. Concurrency: Local transactions with serialized writes.</p>
-          <ul><li>No cloud database or hosted account required by the CLI.</li><li>Device loss can lose local-only data: export a backup.</li><li>The hosted website and extension cannot open this database. Browser bridge is not available yet.</li></ul>
+          <ul><li>No cloud database or hosted account required for supported local operations.</li><li>Device loss can lose local-only data: export a backup.</li><li>Pair the browser with an explicitly approved local runtime. The runtime must stay running; extension acceptance testing is pending.</li></ul>
           <p>This is unreleased source functionality. The published 0.3.0 package does not include Local storage.</p>
           <pre><code>continuum configure-storage --provider local --approve --name "My project"</code></pre>
+          <a className="text-link" href="/local">Open Local pairing and workspace</a>
         </details>
         <details open>
           <summary>Personal Supabase — available</summary>
@@ -142,9 +144,9 @@ export function StorageSetup({ accountId }: { accountId: string }) {
           <ul><li>You control your database and its access rules.</li><li>Hosted operations need internet; the CLI queues authored progress for retry.</li><li>Follow the existing setup below.</li></ul>
         </details>
         <details>
-          <summary>Google Drive — not available yet</summary>
-          <p>Planned: User-owned cloud storage through Google Drive, without database provisioning. Access would use the app-specific drive.appdata scope.</p>
-          <ul><li>Uses your Drive storage and API quotas.</li><li>Requires consent, secure credential storage and tested event synchronization.</li><li>OAuth production configuration, implementation and release validation are still pending.</li></ul>
+          <summary>Google Drive — private testing, not publicly available</summary>
+          <p>The source preview uses your Google account's app-specific drive.appdata storage, a local cache and pending uploads. It does not upload the live SQLite database.</p>
+          <ul><li>Uses your Drive storage and API quotas.</li><li>Requires Google consent and a supported OS credential store.</li><li>Live Google authorization, cross-device acceptance and public OAuth release are still pending. The published 0.3.0 package does not include this provider.</li></ul>
         </details>
         <p>Choosing a different provider must be explicit. Existing data is not automatically moved or copied.</p>
       </section>
