@@ -9,6 +9,7 @@ export type RuntimePair = {
     capture?: boolean;
     review?: boolean;
     backup?: boolean;
+    erase?: boolean;
   };
 };
 export function runtimeEndpoint(value: string) {

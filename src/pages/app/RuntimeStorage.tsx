@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate,Link } from "react-router-dom";
 import {
   readRuntimePair,
   runtimeRequest,
@@ -12,15 +12,20 @@ export function RuntimeStorage() {
     [status, setStatus] = useState<any>(null),
     [preferences, setPreferences] = useState("{}"),
     [ready, setReady] = useState(false),
+    [confirmation,setConfirmation]=useState(''),
+    [busy,setBusy]=useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
   async function run(fn: () => Promise<void>) {
+    setBusy(true);
     setError("");
     setNotice("");
     try {
       await fn();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Selected runtime unavailable");
+    } finally {
+      setBusy(false);
     }
   }
   const call = (op: string, args = {}) => {
@@ -36,7 +41,7 @@ export function RuntimeStorage() {
     });
   }, []);
   if (!pair)
-    return <Notice error>Pair a runtime through Storage setup first.</Notice>;
+    return <><Notice>{notice||'Pair a runtime through Storage setup first.'}</Notice><Link to="/local">Connect storage</Link></>;
   return (
     <>
       <div className="page-header">
@@ -122,8 +127,9 @@ export function RuntimeStorage() {
           <code>
             continuum storage restore --file PRIVATE_BACKUP.json --approve
           </code>
-          . Native Drive restoration and provider migration remain unavailable.
+          . Provider migration remains unavailable.
         </p>
+        {pair.provider==='drive'&&<><button className="button secondary" disabled={!pair.permissions?.backup||busy} onClick={()=>void run(async()=>{const data=await call('export_native'),url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download=`continuum-drive-${pair.project_id}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);})}>Export native Drive backup</button><p>Native backups preserve this cache's immutable events, not a globally consistent cloud snapshot. Restore into a clean Drive project cache using <code>continuum drive restore --file PRIVATE_BACKUP.json --approve</code>. Destination discovery requires Google connectivity. Old credentials are not restored.</p></>}
         <button
           className="button secondary"
           onClick={() =>
@@ -139,10 +145,10 @@ export function RuntimeStorage() {
         </button>
         <p>
           Disconnect revokes this browser credential. Stored content, other
-          devices and backups remain. Erasure is a separate confirmed CLI
-          action.
+          devices and backups remain. Erasure requires separate approval below.
         </p>
       </section>
+      <section className="app-section"><h2>Erase selected project data</h2><ul><li>Deletes this project's conversations, memories, files, preferences, sessions, progress and local credentials.</li>{pair.provider==='drive'&&<li>Also deletes matching event files in this Google account's app-specific Drive folder. Disconnect other devices first: cached replicas may recreate content.</li>}<li>Other projects, other devices and exported backups remain. Logical deletion does not guarantee forensic erasure.</li></ul>{!pair.permissions?.erase&&<p>Disabled until the owner explicitly starts the bridge with <code>--erase --approve</code> and pairs a new client.</p>}<label>Type the project UUID to confirm erasure<input value={confirmation} onChange={event=>setConfirmation(event.target.value)} autoComplete="off"/></label><button className="button secondary" disabled={!pair.permissions?.erase||confirmation!==pair.project_id||busy} onClick={()=>void run(async()=>{const result=await call('erase_project',{confirmation});if(!result.erased)throw Error('Erasure was not acknowledged');forgetRuntimePair();setNotice(`Project erasure acknowledged. ${result.remaining}`);})}>Erase project data</button></section>
     </>
   );
 }

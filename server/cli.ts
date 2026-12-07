@@ -360,7 +360,12 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
         const origin=takeOption(args,'--origin');if(!origin)throw Error('--origin is required');
         const {startLocalBridge}=await import('./localBridge.ts');
         const bridge=await startLocalBridge({path:driveCachePath(ctx.home,credential.account_id),project,ownerToken:binding.token,origin,provider:'drive',
-          permissions:{retrieval:true,capture:takeFlag(args,'--capture'),writing:takeFlag(args,'--write'),review:takeFlag(args,'--review'),backup:takeFlag(args,'--backup')},
+          permissions:{retrieval:true,capture:takeFlag(args,'--capture'),writing:takeFlag(args,'--write'),review:takeFlag(args,'--review'),backup:takeFlag(args,'--backup'),erase:takeFlag(args,'--erase')},
+          nativeBackup:async()=>{const {DriveCache}=await import('./driveCache.ts');const cache=new DriveCache(driveCachePath(ctx.home,credential.account_id),credential.account_id);try{return cache.exportBackup(project);}finally{cache.close();}},
+          erase:async confirmation=>{
+            const {DriveCache}=await import('./driveCache.ts'),{DriveTransport}=await import('./driveTransport.ts'),{eraseDriveProject,forgetDestination}=await import('./storagePrivacy.ts');
+            const cache=new DriveCache(driveCachePath(ctx.home,credential.account_id),credential.account_id);try{if((await authorization.credentials()).account_id!==credential.account_id)throw Error('Account mismatch');const result=await eraseDriveProject(cache,new DriveTransport(authorization,credential.account_id),project,confirmation);await forgetDestination(ctx.home,binding.token,{CONTINUUM_STORAGE_PROVIDER:'drive',CONTINUUM_DRIVE_ACCOUNT:credential.account_id});return result;}finally{cache.close();}
+          },
           call:token=>async(op,body)=>callDrive(ctx.home,binding.drive_profile!,credential.account_id,token,op,body),
           review:(id,status)=>reviewDriveMemory(ctx.home,binding.drive_profile!,credential.account_id,binding.token,project,id,status)});
         const stop=()=>bridge.server.close();process.once('SIGINT',stop);process.once('SIGTERM',stop);
@@ -469,7 +474,7 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
           if(!takeFlag(args,'--approve')) throw Error('Approve this client origin and project with --approve');
           const origin=takeOption(args,'--origin');if(!origin)throw Error('--origin is required');
           const {startLocalBridge}=await import('./localBridge.ts');
-          const bridge=await startLocalBridge({path:localStoragePath(ctx.home),project,ownerToken:token,origin,permissions:{retrieval:true,capture:takeFlag(args,'--capture'),writing:takeFlag(args,'--write'),review:takeFlag(args,'--review'),backup:takeFlag(args,'--backup')}});
+          const bridge=await startLocalBridge({path:localStoragePath(ctx.home),project,ownerToken:token,origin,permissions:{retrieval:true,capture:takeFlag(args,'--capture'),writing:takeFlag(args,'--write'),review:takeFlag(args,'--review'),backup:takeFlag(args,'--backup'),erase:takeFlag(args,'--erase')},erase:async confirmation=>{const {eraseLocalProject,forgetDestination}=await import('./storagePrivacy.ts');const active=new LocalStorage(localStoragePath(ctx.home));try{const result=eraseLocalProject(active,project,confirmation);await forgetDestination(ctx.home,token,{CONTINUUM_STORAGE_PROVIDER:'local'});return result;}finally{active.close();}}});
           const stop=()=>bridge.server.close();process.once('SIGINT',stop);process.once('SIGTERM',stop);
           return {provider:'local',url:bridge.url,project_id:project,origin,pairing_code:bridge.pairCode,expires_at:bridge.expires_at,note:'Private one-use pairing code. Keep this process running. No hosted data upload.'};
         }

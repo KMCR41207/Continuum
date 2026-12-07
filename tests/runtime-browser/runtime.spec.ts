@@ -37,6 +37,7 @@ for (const provider of ["local", "drive"] as const)
       },
       ...(cache
         ? {
+            nativeBackup:async()=>cache.exportBackup(project),
             call: (token: string) => async (op: string, args: any) =>
               cache.execute(token, op, args),
             review: async (id: string, status: "approved" | "rejected") =>
@@ -167,6 +168,7 @@ for (const provider of ["local", "drive"] as const)
       const exported = page.waitForEvent("download");
       await page.getByRole("button", { name: "Export project backup" }).click();
       expect((await exported).suggestedFilename()).toContain(project);
+      if(provider==='drive'){const native=page.waitForEvent('download');await page.getByRole('button',{name:'Export native Drive backup'}).click();expect((await native).suggestedFilename()).toBe(`continuum-drive-${project}.json`);}
       const port = Number(new URL(bridge.url).port);
       await new Promise<void>((resolve) =>
         bridge.server.close(() => resolve()),
@@ -203,4 +205,11 @@ test("signed-out storage choices open pairing without a personal Supabase accoun
   await expect(
     page.getByRole("heading", { name: "Connect your storage" }),
   ).toBeVisible();
+});
+test('browser project erasure is separately granted, exactly confirmed and keeps another project',async({page})=>{
+ const dir=await mkdtemp(join(tmpdir(),'continuum-browser-erase-')),path=join(dir,'db.sqlite'),s=new LocalStorage(path),owner='a'.repeat(64),project=s.createProject('Erase browser QA',owner),other=s.createProject('Retain other project','b'.repeat(64));
+ const bridge=await startLocalBridge({path,project,ownerToken:owner,origin:'http://127.0.0.1:5177',port:0,permissions:{retrieval:true,capture:false,writing:false,erase:true},erase:async confirmation=>(await import('../../server/storagePrivacy')).eraseLocalProject(s,project,confirmation)});
+ try{await page.goto('/local',{waitUntil:'domcontentloaded'});await page.getByLabel('Runtime address').fill(bridge.url);await page.getByLabel('Pairing code',{exact:true}).fill(bridge.pairCode!);await page.getByRole('button',{name:'Connect selected storage'}).click();await expect(page).toHaveURL(/\/app$/);await page.getByRole('link',{name:'Storage and preferences'}).click();
+ const erase=page.getByRole('button',{name:'Erase project data'});await expect(erase).toBeDisabled();await page.getByLabel('Type the project UUID to confirm erasure').fill(other);await expect(erase).toBeDisabled();await page.getByLabel('Type the project UUID to confirm erasure').fill(project);await erase.click();await expect(page.getByText(/Project erasure acknowledged/)).toBeVisible();expect(s.database.prepare('SELECT 1 FROM projects WHERE id=?').get(other)).toBeTruthy();expect(s.database.prepare('SELECT 1 FROM projects WHERE id=?').get(project)).toBeUndefined();
+ }finally{await new Promise<void>(resolve=>bridge.server.close(()=>resolve()));s.close();await rm(dir,{recursive:true,force:true});}
 });

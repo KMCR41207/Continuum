@@ -14,13 +14,14 @@ export function validateBridgeOrigin(input:string) {
  return origin.origin === 'null' ? `${origin.protocol}//${origin.host}` : origin.origin;
 }
 /** One approved project and client origin per running bridge. No generic file/RPC routes. */
-export async function startLocalBridge(options:{path:string;project:string;ownerToken:string;origin:string;port?:number;permissions?:{retrieval:boolean;writing:boolean;capture:boolean;review?:boolean;backup?:boolean};provider?:'local'|'drive';call?:(token:string)=>AgentCall;review?:(id:string,status:'approved'|'rejected')=>Promise<unknown>}) {
+export async function startLocalBridge(options:{path:string;project:string;ownerToken:string;origin:string;port?:number;permissions?:{retrieval:boolean;writing:boolean;capture:boolean;review?:boolean;backup?:boolean;erase?:boolean};provider?:'local'|'drive';call?:(token:string)=>AgentCall;review?:(id:string,status:'approved'|'rejected')=>Promise<unknown>;nativeBackup?:()=>unknown;erase?:(confirmation:string)=>Promise<unknown>}) {
  const origin=validateBridgeOrigin(options.origin), storage=new LocalStorage(options.path);
  try { await storage.call(options.ownerToken)('get_project_state',{project_id:options.project}); }
  catch(error){storage.close();throw error;}
  storage.database.exec(`CREATE TABLE IF NOT EXISTS bridge_clients(hash TEXT PRIMARY KEY REFERENCES credentials(hash) ON DELETE CASCADE,origin TEXT NOT NULL)`);
  if(!storage.database.prepare('PRAGMA table_info(bridge_clients)').all().some(column=>column.name==='review'))storage.database.exec('ALTER TABLE bridge_clients ADD COLUMN review INTEGER NOT NULL DEFAULT 0');
  if(!storage.database.prepare('PRAGMA table_info(bridge_clients)').all().some(column=>column.name==='backup'))storage.database.exec('ALTER TABLE bridge_clients ADD COLUMN backup INTEGER NOT NULL DEFAULT 0');
+ if(!storage.database.prepare('PRAGMA table_info(bridge_clients)').all().some(column=>column.name==='erase'))storage.database.exec('ALTER TABLE bridge_clients ADD COLUMN erase INTEGER NOT NULL DEFAULT 0');
  let pairCode:string|null=randomBytes(24).toString('base64url');
  const expires=Date.now()+300000;
  const operations=new Set([...localRecordOperations,'get_project_state','get_project_updates','start_session','publish_progress','end_session','status','test_connection','list_projects','disconnect','review_memory','review_queue','export_project']);
@@ -47,15 +48,15 @@ export async function startLocalBridge(options:{path:string;project:string;owner
     if(requestOrigin!==origin||!pairCode||Date.now()>expires||typeof body.code!=='string'||!timingSafeEqual(hash(body.code),hash(pairCode))){send(401,{error:'Pairing unavailable or expired'});return;}
     const token='ctm_'+randomBytes(32).toString('hex');
     storage.grant(options.project,token,options.permissions??{retrieval:true,writing:false,capture:true});
-    storage.database.prepare('INSERT INTO bridge_clients(hash,origin,review,backup) VALUES(?,?,?,?)').run(hash(token).toString('hex'),origin,Number(options.permissions?.review===true),Number(options.permissions?.backup===true));
+    storage.database.prepare('INSERT INTO bridge_clients(hash,origin,review,backup,erase) VALUES(?,?,?,?,?)').run(hash(token).toString('hex'),origin,Number(options.permissions?.review===true),Number(options.permissions?.backup===true),Number(options.permissions?.erase===true));
     pairCode=null;
     send(200,{token,project_id:options.project,provider:options.provider??'local',permissions:{...options.permissions,review:options.permissions?.review===true}});return;
    }
    const operation=req.url?.match(/^\/api\/v1\/agent\/([a-z_]+)$/)?.[1];
-   if(!operation||(!operations.has(operation)&&operation!=='workspace_read')){send(404,{error:'Operation unavailable'});return;}
+   if(!operation||(!operations.has(operation)&&!['workspace_read','export_native','erase_project'].includes(operation))){send(404,{error:'Operation unavailable'});return;}
    const token=req.headers.authorization?.match(/^Bearer (ctm_[a-f0-9]{64})$/)?.[1];
    if(!token){send(401,{error:'Authentication required'});return;}
-   const client=storage.database.prepare('SELECT origin,review,backup FROM bridge_clients WHERE hash=?').get(hash(token).toString('hex'));
+   const client=storage.database.prepare('SELECT origin,review,backup,erase FROM bridge_clients WHERE hash=?').get(hash(token).toString('hex'));
    if(!client||client.origin!==requestOrigin){send(403,{error:'Client not paired'});return;}
    const args=await readBody(req,15000000);
    if(args.project_id!=null&&args.project_id!==options.project)throw Error('Project access denied');
@@ -64,10 +65,16 @@ export async function startLocalBridge(options:{path:string;project:string;owner
     await (options.call?options.call(token):storage.call(token))('get_project_state',{project_id:options.project});
     send(200,runtimeView(storage,options.project,String(args.table),Boolean(client.review)));return;
    }
-   if(operation==='export_project'){
+   if(operation==='erase_project'){
+    await storage.call(token)('get_project_state',{project_id:options.project});
+    if(!client.erase||!options.erase||args.confirmation!==options.project)throw Error('Separate erasure approval and exact project confirmation required');
+    send(200,await options.erase(String(args.confirmation)));return;
+   }
+   if(operation==='export_project'||operation==='export_native'){
     await storage.call(token)('get_project_state',{project_id:options.project});
     if(!client.backup)throw Error('Backup was not approved for this client');
-    send(200,storage.exportProject(options.project));return;
+    if(operation==='export_native'&&!options.nativeBackup)throw Error('Native backup unavailable');
+    send(200,operation==='export_native'?await options.nativeBackup!():storage.exportProject(options.project));return;
    }
    // Owner review is an explicitly approved browser capability, never an agent tool.
    if(operation==='review_memory'||operation==='review_queue'){
