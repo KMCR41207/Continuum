@@ -1,6 +1,6 @@
 export function runtimeEndpoint(value){
  const url=new URL(value);
- if(url.protocol!=='http:'||!['127.0.0.1','localhost'].includes(url.hostname)||url.username||url.password||url.search||url.hash||url.pathname!=='/')throw Error('Use an exact loopback runtime address, for example http://127.0.0.1:3102');
+ if(url.protocol!=='http:'||url.hostname!=='127.0.0.1'||url.username||url.password||url.search||url.hash||url.pathname!=='/')throw Error('Use an exact loopback runtime address, for example http://127.0.0.1:3102');
  return url.origin;
 }
 export async function pairRuntime(endpoint,code,provider,fetcher=fetch){
