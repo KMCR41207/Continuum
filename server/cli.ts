@@ -396,13 +396,19 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
       const config = await readLocalConfig(ctx.home);
       if (!project || !UUID.test(project)) throw Error('Local storage requires --project UUID');
       const {readBinding}=await import('./storageBindings.ts');
-      const binding=readBinding(ctx.home,project);
+      const binding=readBinding(ctx.home,project,action==='erase');
       if(binding?binding.provider!=='local':config.storage_provider!=='local')throw Error('Project is not configured for local storage');
       const { LocalStorage, localStoragePath } = await import('./localStorage.ts');
       const token = binding?.token ?? await readToken(ctx.home, ctx.env);
-      if (!token) throw Error('Local credential missing');
+      if (!token && action!=='erase') throw Error('Local credential missing');
       const storage = new LocalStorage(localStoragePath(ctx.home));
       try {
+        if(action==='erase'){
+          if(!takeFlag(args,'--approve'))throw Error('Use --approve and --confirm PROJECT_UUID after reviewing the selected storage erasure list');
+          const confirmation=takeOption(args,'--confirm')||'';const {eraseLocalProject,forgetDestination}=await import('./storagePrivacy.ts');
+          const result=eraseLocalProject(storage,project,confirmation);if(token)await forgetDestination(ctx.home,token,{CONTINUUM_STORAGE_PROVIDER:'local'});return result;
+        }
+        if(!token)throw Error('Local credential missing');
         await storage.call(token)('get_project_state', { project_id: project });
         if (action === 'bridge') {
           if(!takeFlag(args,'--approve')) throw Error('Approve this client origin and project with --approve');
@@ -420,11 +426,6 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
           return {revoked:result.changes===1,id};
         }
         if (action === 'export') return storage.exportProject(project);
-        if(action==='erase'){
-          if(!takeFlag(args,'--approve'))throw Error('Use --approve and --confirm PROJECT_UUID after reviewing the selected storage erasure list');
-          const confirmation=takeOption(args,'--confirm')||'';const {eraseLocalProject,forgetDestination}=await import('./storagePrivacy.ts');
-          const result=eraseLocalProject(storage,project,confirmation);await forgetDestination(ctx.home,token,{CONTINUUM_STORAGE_PROVIDER:'local'});return result;
-        }
         if (action === 'delete' && takeFlag(args, '--approve')) {
           storage.deleteProject(project); return { deleted: true, project_id: project };
         }

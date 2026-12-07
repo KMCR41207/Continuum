@@ -3,10 +3,15 @@ import {join} from 'node:path';
 export type StorageBinding={provider:'local'|'supabase'|'drive';token:string;supabase_url?:string;supabase_key?:string;api_url?:string;drive_profile?:string;drive_account?:string};
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 function path(home:string,id:string){if(!uuid.test(id))throw Error('Invalid project UUID');return join(home,'.continuum','projects',id.toLowerCase()+'.json');}
-export function readBinding(home:string,id:string):StorageBinding|null{
+export function readBinding(home:string,id:string,localErasureMetadataOnly=false):StorageBinding|null{
  const file=path(home,id);if(!existsSync(file))return null;
  const binding=JSON.parse(readFileSync(file,'utf8'));
- if(binding?.disconnected)throw Error('Project is disconnected; reconnect explicitly. Stored content remains. No fallback performed.');
+ if(binding?.disconnected){
+  // Only the OS-local CLI erasure path can inspect a disconnected local marker.
+  // Gateways keep the fail-closed default; this never re-enables a credential.
+  if(localErasureMetadataOnly&&binding.provider==='local'&&binding.token==='')return binding;
+  throw Error('Project is disconnected; reconnect explicitly. Stored content remains. No fallback performed.');
+ }
  if(!binding||!['local','supabase','drive'].includes(binding.provider)||!/^ctm_[a-f0-9]{64}$/.test(binding.token))throw Error('Invalid canonical storage binding; no fallback');
  if(binding.provider==='drive'&&(!/^[a-zA-Z0-9_-]{1,100}$/.test(binding.drive_profile??'')||typeof binding.drive_account!=='string'||!binding.drive_account||binding.drive_account.length>200))throw Error('Invalid canonical Drive account; no fallback');
  return binding;

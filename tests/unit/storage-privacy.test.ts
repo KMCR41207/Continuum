@@ -7,6 +7,14 @@ it('F06: local disconnect revokes the credential but never deletes stored record
   expect(()=>s.invoke(token,'status')).toThrow(/revoked/);expect(s.database.prepare('SELECT count(*) n FROM records').get()!.n).toBe(1);
  }finally{s.close();await rm(root,{recursive:true,force:true});}
 });
+it('F06: the local filesystem owner can explicitly erase a project after disconnect without reactivating credentials',async()=>{
+ const {localStoragePath}=await import('../../server/localStorage');const {bindStorage}=await import('../../server/storageBindings');const {forgetDestination}=await import('../../server/storagePrivacy');const {runCommand}=await import('../../server/cli');
+ const root=await mkdtemp(join(tmpdir(),'continuum-erasure-after-disconnect-')),s=new LocalStorage(localStoragePath(root)),token='ctm_'+'a'.repeat(64);
+ try{const project=s.createProject('Disposable',token);bindStorage(root,project,{provider:'local',token});s.revoke(token);await forgetDestination(root,token,{CONTINUUM_STORAGE_PROVIDER:'local'});
+  expect(await runCommand(['storage','erase','--project',project,'--confirm',project,'--approve'],{home:root,cwd:root,env:{},call:async()=>{throw Error('No gateway access permitted');}})).toMatchObject({erased:true});
+  expect(()=>s.exportProject(project)).toThrow();
+ }finally{s.close();await rm(root,{recursive:true,force:true});}
+});
 it('F06: destination cleanup clears matching pending state and stored credentials, preserving other destinations',async()=>{
  const {forgetDestination,destinationFingerprint}=await import('../../server/storagePrivacy');const {readBinding,bindStorage}=await import('../../server/storageBindings');
  const root=await mkdtemp(join(tmpdir(),'continuum-disconnect-')),p=randomUUID(),token='ctm_'+'a'.repeat(64),env={CONTINUUM_STORAGE_PROVIDER:'local'};
