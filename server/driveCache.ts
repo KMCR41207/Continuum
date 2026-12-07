@@ -9,6 +9,13 @@ const eventSchema=z.object({schema_version:z.literal(1),event_id:z.uuid(),accoun
 type Event=z.infer<typeof eventSchema>;
 const mutations=new Set(['start_session','publish_progress','end_session','capture_conversation','save_memory','save_project_note','update_memory','save_project_file','delete_record','save_preferences','review_memory']);
 const hash=(s:string)=>createHash('sha256').update(s).digest('hex');
+export function inspectDriveBackup(raw:unknown,account:string){
+ checkRecordPayload(raw,100*1024*1024);
+ const backup=z.object({schema_version:z.literal(1),provider:z.literal('drive'),account_id:z.string(),project:z.object({id:z.uuid(),name:z.string().min(1).max(200)}).strict(),events:z.array(eventSchema).max(100000)}).strict().parse(raw);
+ if(backup.account_id!==account)throw Error('Backup belongs to a different Google account');
+ const ids=new Set<string>();for(const event of backup.events){if(event.account_id!==account||event.project_id!==backup.project.id||ids.has(event.event_id))throw Error('Invalid backup account, project or duplicate event');if(!mutations.has(event.operation))throw Error('Unknown Drive event operation');ids.add(event.event_id);}
+ return backup;
+}
 /** Account-specific cache. Revisions remain local ingestion cursors, not global transactions. */
 export class DriveCache{
  readonly local:LocalStorage;
@@ -20,6 +27,7 @@ export class DriveCache{
   db.exec(`CREATE TABLE IF NOT EXISTS drive_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS drive_events(event_id TEXT PRIMARY KEY,project_id TEXT NOT NULL,actor_id TEXT NOT NULL,lamport INTEGER NOT NULL,envelope TEXT NOT NULL,source_key TEXT UNIQUE,pending INTEGER NOT NULL,file_id TEXT,next_attempt INTEGER NOT NULL DEFAULT 0,attempts INTEGER NOT NULL DEFAULT 0,cache_revision INTEGER);
    CREATE TABLE IF NOT EXISTS drive_record_variants(record_id TEXT NOT NULL,event_id TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(record_id,event_id));`);
+  if(!db.prepare('PRAGMA table_info(drive_events)').all().some(c=>c.name==='queued_at'))db.exec('ALTER TABLE drive_events ADD COLUMN queued_at TEXT');
   const identity=db.prepare("SELECT value FROM drive_meta WHERE key='account'").get();
   if(identity&&identity.value!==account){this.local.close();throw Error('Drive account cache mismatch');}
   db.prepare("INSERT OR IGNORE INTO drive_meta VALUES('account',?)").run(account);
@@ -73,7 +81,7 @@ export class DriveCache{
  }
  status(){
   const db=this.local.database;
-  const expired=db.prepare("UPDATE drive_events SET pending=2 WHERE pending=1 AND julianday(json_extract(envelope,'$.created_at'))<=julianday(?)").run(new Date(Date.now()-7*86400000).toISOString());
+  const expired=db.prepare("UPDATE drive_events SET pending=2 WHERE pending=1 AND julianday(coalesce(queued_at,json_extract(envelope,'$.created_at')))<=julianday(?)").run(new Date(Date.now()-7*86400000).toISOString());
   if(expired.changes)db.prepare("INSERT OR REPLACE INTO drive_meta VALUES('queue_notice',?)").run(`${expired.changes} offline transfer(s) expired after 7 days. Stored content remains local; these events will not upload.`);
   return {pending:Number(db.prepare('SELECT count(*) AS n FROM drive_events WHERE pending=1').get()!.n),discarded:Number(db.prepare('SELECT count(*) AS n FROM drive_events WHERE pending=2').get()!.n),queue_notice:db.prepare("SELECT value FROM drive_meta WHERE key='queue_notice'").get()?.value??null,last_sync:db.prepare("SELECT value FROM drive_meta WHERE key='last_sync'").get()?.value??null,remote_deletions_detected:Boolean(db.prepare("SELECT 1 FROM drive_meta WHERE key='removed_remote_file'").get()),conflicts:db.prepare('SELECT DISTINCT record_id FROM drive_record_variants').all().filter(x=>this.recordHeads(String(x.record_id)).length>1).length};
  }
@@ -82,11 +90,31 @@ export class DriveCache{
   this.local.database.prepare("INSERT OR REPLACE INTO drive_meta VALUES('queue_notice',?)").run('Offline transfer queue cleared. Stored local and Drive content remains.');
   return this.status();
  }
- private apply(raw:unknown,fileId:string){
+ exportBackup(project:string){
+  z.uuid().parse(project);const row=this.local.database.prepare('SELECT name FROM projects WHERE id=?').get(project);if(!row)throw Error('Project unavailable');
+  if(this.local.database.prepare('SELECT 1 FROM records r WHERE r.project_id=? AND NOT EXISTS(SELECT 1 FROM drive_record_variants v WHERE v.record_id=r.id) LIMIT 1').get(project)||this.local.database.prepare('SELECT 1 FROM updates u WHERE u.project_id=? AND NOT EXISTS(SELECT 1 FROM drive_events e WHERE e.project_id=u.project_id AND e.cache_revision=u.revision) LIMIT 1').get(project))throw Error('Project contains content without Drive event history; preserve a logical export before recovery');
+  return {schema_version:1,provider:'drive',account_id:this.account,project:{id:project,name:String(row.name)},events:this.local.database.prepare('SELECT envelope FROM drive_events WHERE project_id=? ORDER BY lamport,actor_id,event_id').all(project).map(row=>JSON.parse(String(row.envelope)))};
+ }
+ /** Owner-approved logical event restoration. Existing projects are never merged. */
+ restoreBackup(raw:unknown,token:string){
+  const backup=inspectDriveBackup(raw,this.account);
+  return this.local.transaction(()=>{
+   const db=this.local.database,pid=backup.project.id;if(db.prepare('SELECT 1 FROM projects WHERE id=?').get(pid))throw Error('Restore requires a clean project cache; existing data was preserved');
+   db.prepare('INSERT INTO projects(id,name) VALUES(?,?)').run(pid,backup.project.name);
+   for(const event of [...backup.events].sort((a,b)=>a.lamport-b.lamport||a.actor_id.localeCompare(b.actor_id)||a.event_id.localeCompare(b.event_id)))this.apply(event,'',false);
+   // Reuse the exact immutable event identities. Other replicas deduplicate them.
+   // Explicit restoration starts a new seven-day upload window, without changing
+   // immutable historical timestamps or silently reviving expired ordinary queues.
+   db.prepare('UPDATE drive_events SET pending=1,file_id=NULL,next_attempt=0,attempts=0,queued_at=? WHERE project_id=?').run(new Date().toISOString(),pid);
+   this.local.grant(pid,token);
+   return {restored:true,provider:'drive',project_id:pid,events:backup.events.length,credentials_restored:false,cloud_persisted:false,revision_scope:'local-cache',sync_status:this.status()};
+  });
+ }
+ private apply(raw:unknown,fileId:string,transactional=true){
   const event=eventSchema.parse(raw);if(event.account_id!==this.account)throw Error('Drive event account mismatch');
   if(!mutations.has(event.operation))throw Error('Unknown Drive event operation');
   checkRecordPayload(event,15000000);
-  this.local.transaction(()=>{
+  const perform=()=>{
    const db=this.local.database,existing=db.prepare('SELECT envelope FROM drive_events WHERE event_id=?').get(event.event_id);
    if(existing){if(existing.envelope!==JSON.stringify(event))throw Error('Conflicting reuse of Drive event ID');return;}
    db.prepare('INSERT OR IGNORE INTO projects(id,name) VALUES(?,?)').run(event.project_id,event.project_name);
@@ -110,7 +138,7 @@ export class DriveCache{
    }
    db.prepare('INSERT INTO drive_events(event_id,project_id,actor_id,lamport,envelope,pending,file_id,cache_revision) VALUES(?,?,?,?,?,0,?,?)').run(event.event_id,event.project_id,event.actor_id,event.lamport,JSON.stringify(event),fileId,revision);
    if(event.record)this.applyRecord(event);
-  });
+  };if(transactional)this.local.transaction(perform);else perform();
  }
  private recordHeads(id:string):Event[]{
   const events=this.local.database.prepare('SELECT e.envelope FROM drive_record_variants v JOIN drive_events e ON e.event_id=v.event_id WHERE v.record_id=?').all(id).map(x=>eventSchema.parse(JSON.parse(String(x.envelope))));

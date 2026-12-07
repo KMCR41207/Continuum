@@ -291,6 +291,8 @@ Usage: continuum <command> [options]   (add --json for machine-readable output)
   drive bridge --project UUID --origin ORIGIN --approve [--capture --write --review]  Pair browser/extension with Drive
   drive review-memory --project UUID --id UUID --status approved|rejected --approve  Owner review
   drive export --project UUID  Export a logical snapshot of the selected Drive cache
+  drive backup --project UUID --approve  Export a native Drive event backup
+  drive restore --file PRIVATE_BACKUP.json --approve  Restore native events into a clean Drive project cache
   setup-ide --approve [--hooks codex,cursor]  Install project adapters
   projects                     List projects this token can access
   sync bind|start|pull|state|publish|end|flush|evidence  Versioned project synchronization
@@ -321,7 +323,23 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
       const oauth=new DriveOAuth(osDriveCredentials(),profile);
       const metadataPath=join(statePaths(ctx.home).dir,'drive',profile+'.json');
       const metadata=await readJson<{account_id:string;scope:string;connected:boolean}>(metadataPath);
-      if(['bridge','review-memory','export'].includes(action??'')){
+      if(action==='restore'){
+        const file=takeOption(args,'--file');if(!file||!takeFlag(args,'--approve'))throw Error('Use --file PRIVATE_DRIVE_BACKUP.json --approve');
+        if((await stat(file)).size>100*1024*1024)throw Error('Backup exceeds 100 MiB');
+        const raw=JSON.parse(await readFile(file,'utf8'));if(!UUID.test(raw?.project?.id??''))throw Error('Invalid backup project UUID');
+        const {readBinding,bindStorage}=await import('./storageBindings.ts');if(readBinding(ctx.home,raw.project.id))throw Error('Existing canonical binding was preserved; restore requires a clean project');
+        const {driveAuthorization,driveCachePath}=await import('./driveRuntime.ts'),authorization=driveAuthorization(profile),credential=await authorization.credentials();
+        const {DriveCache,inspectDriveBackup}=await import('./driveCache.ts'),{DriveTransport}=await import('./driveTransport.ts');inspectDriveBackup(raw,credential.account_id);const cache=new DriveCache(driveCachePath(ctx.home,credential.account_id),credential.account_id);
+        try{
+          // Discover existing remote state before accepting a restoration. Offline
+          // destination verification must fail, never overwrite or select a fallback.
+          await cache.sync(new DriveTransport(authorization,credential.account_id));
+          const token='ctm_'+randomBytes(32).toString('hex'),result=cache.restoreBackup(raw,token);
+          bindStorage(ctx.home,result.project_id,{provider:'drive',token,drive_profile:profile,drive_account:credential.account_id});
+          return {...result,next:`continuum drive sync --project ${result.project_id}`,note:'Events are restored locally and queued, not yet confirmed in Google. If binding was interrupted, use drive join --project UUID --approve on the same authorized profile. Existing projects must use join instead of restore.'};
+        }finally{cache.close();}
+      }
+      if(['bridge','review-memory','export','backup'].includes(action??'')){
         const project=takeOption(args,'--project');if(!project||!UUID.test(project))throw Error('--project UUID is required');
         const {readBinding}=await import('./storageBindings.ts');const binding=readBinding(ctx.home,project);
         if(binding?.provider!=='drive')throw Error('Project is not bound to Drive');
@@ -333,9 +351,10 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
           if(!takeFlag(args,'--approve')||!id||!['approved','rejected'].includes(status??''))throw Error('Owner review requires --id UUID --status approved|rejected --approve');
           return reviewDriveMemory(ctx.home,binding.drive_profile!,credential.account_id,binding.token,project,id,status as 'approved'|'rejected');
         }
-        if(action==='export'){
+        if(action==='export'||action==='backup'){
+          if(action==='backup'&&!takeFlag(args,'--approve'))throw Error('Native backup contains selected project content, including pending proposals and retained conflicts. Use --approve and keep the output private.');
           const {DriveCache}=await import('./driveCache.ts');const cache=new DriveCache(driveCachePath(ctx.home,credential.account_id),credential.account_id);
-          try{cache.local.invoke(binding.token,'get_project_state',{project_id:project});return cache.local.exportProject(project);}finally{cache.close();}
+          try{cache.local.invoke(binding.token,'get_project_state',{project_id:project});return action==='backup'?cache.exportBackup(project):cache.local.exportProject(project);}finally{cache.close();}
         }
         if(!takeFlag(args,'--approve'))throw Error('Approve this exact client origin with --approve');
         const origin=takeOption(args,'--origin');if(!origin)throw Error('--origin is required');

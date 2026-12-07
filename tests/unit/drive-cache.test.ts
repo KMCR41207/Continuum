@@ -17,6 +17,32 @@ function cloud(){
  const files=new Map<string,any>();let sequence=0;
  return {files,allocateId:async()=>`file-${++sequence}`,upload:async(id:string,event:Record<string,unknown>)=>{files.set(id,structuredClone(event));return {file_id:id,persisted:true};},startCursor:async()=>'initial',list:async(page?:string)=>({files:[...files.keys()].slice(page?1:0,page?undefined:1).map(id=>({id,appProperties:{continuum:'event-v1'}})),...(!page&&files.size>1?{nextPageToken:'second'}:{})}),changes:async(_cursor:string)=>({changes:[],newStartPageToken:'current'}),download:async(id:string)=>structuredClone(files.get(id))};
 }
+it('restores native Drive event backups with fresh credentials, approval, checkpoints and duplicate-safe replica readback',async()=>{
+ const a=cache().s,restored=cache().s,peer=cache().s,remote=cloud(),project=randomUUID(),token='a'.repeat(64),fresh='b'.repeat(64),session=randomUUID();
+ a.attach(project,'Backup QA',token);const memory=a.execute(token,'save_memory',{content:'Approved restore decision'}) as any;a.reviewMemory(token,project,memory.id,'approved');
+ a.execute(token,'capture_conversation',{conversation:{title:'Backup conversation',platform:'chatgpt',metadata:{source_url:'https://chatgpt.com/c/restore-qa'},messages:[{role:'user',content:'Preserve me'}]}});
+ a.execute(token,'save_project_file',{name:'backup.txt',base64:'aGk='});a.execute(token,'save_preferences',{preferences:{language:'en'}});
+ a.execute(token,'start_session',{project_id:project,session_id:session});a.execute(token,'publish_progress',{project_id:project,session_id:session,base_revision:0,idempotency_key:randomUUID(),progress:{summary:'Before backup'}});
+ const backup=a.exportBackup(project);expect(JSON.stringify(backup)).not.toContain(token);
+ expect(restored.restoreBackup(backup,fresh)).toMatchObject({restored:true,credentials_restored:false,cloud_persisted:false});
+ expect(restored.execute(fresh,'search_memory',{})).toEqual([expect.objectContaining({content:'Approved restore decision'})]);expect(restored.execute(fresh,'get_project_state',{project_id:project})).toMatchObject({revision:1});
+ expect(()=>restored.execute(token,'get_project_state',{project_id:project})).toThrow();expect(()=>restored.restoreBackup(backup,'c'.repeat(64))).toThrow(/clean/);
+ await restored.sync(remote);peer.attach(project,'Backup QA','c'.repeat(64));await peer.sync(remote);expect(peer.execute('c'.repeat(64),'search_conversations',{})).toHaveLength(1);
+ peer.local.database.prepare("DELETE FROM drive_meta WHERE key='cursor'").run();await peer.sync(remote);expect(peer.execute('c'.repeat(64),'get_project_state',{project_id:project})).toMatchObject({revision:1});
+ expect(()=>cache('different-account').s.restoreBackup(backup,fresh)).toThrow(/different Google/);
+ const bad=structuredClone(backup);bad.events[0].project_id=randomUUID();expect(()=>cache().s.restoreBackup(bad,fresh)).toThrow(/Invalid backup/);
+});
+it('rolls back all restored objects when an event is invalid, preserving an unrelated project',()=>{
+ const a=cache().s,b=cache().s,p=randomUUID();a.attach(p,'Backup','a'.repeat(64));a.execute('a'.repeat(64),'save_preferences',{preferences:{language:'en'}});a.execute('a'.repeat(64),'save_project_file',{name:'broken.txt',base64:'aGk='});
+ const backup=a.exportBackup(p);backup.events[1].record!.body='invalid JSON';const other=randomUUID();b.attach(other,'Keep','b'.repeat(64));
+ expect(()=>b.restoreBackup(backup,'c'.repeat(64))).toThrow();expect(b.local.database.prepare('SELECT 1 FROM projects WHERE id=?').get(p)).toBeUndefined();expect(b.execute('b'.repeat(64),'get_project_state',{project_id:other})).toMatchObject({revision:0});
+});
+it('explicit restoration gives old immutable events a new bounded queue window without changing their timestamps',()=>{
+ const a=cache().s,b=cache().s,p=randomUUID();a.attach(p,'Old backup','a'.repeat(64));a.execute('a'.repeat(64),'save_preferences',{preferences:{language:'en'}});
+ const backup=a.exportBackup(p),old=new Date(Date.now()-10*86400000).toISOString();backup.events[0].created_at=old;
+ expect(b.restoreBackup(backup,'b'.repeat(64)).sync_status.pending).toBe(1);expect(b.exportBackup(p).events[0].created_at).toBe(old);
+ b.local.database.prepare('UPDATE drive_events SET queued_at=?').run(old);expect(b.status().pending).toBe(0);expect(b.status().discarded).toBe(1);
+});
 it('retains offline events across restart, keeps stable upload IDs and imports every page without duplicates',async()=>{
  const {s,path}=cache(),project_id=randomUUID(),token='a'.repeat(64);s.attach(project_id,'QA',token);
  const first=s.execute(token,'capture_conversation',{conversation:{title:'QA',platform:'chatgpt',metadata:{source_url:'https://chatgpt.com/c/qa'},messages:[{role:'user',content:'Hello'}]}}) as any;
