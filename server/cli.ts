@@ -279,6 +279,7 @@ Usage: continuum <command> [options]   (add --json for machine-readable output)
   storage export|delete --project UUID [--approve]  Export or delete local project
   storage erase --project UUID --confirm UUID --approve  Explicitly erase selected local project
   storage restore --file BACKUP_JSON --approve  Restore into a clean local runtime
+  storage recover-restore --project UUID --approve  Recover an interrupted restore binding
   storage bridge --project UUID --origin ORIGIN --approve  Pair a local browser client
   storage clients|revoke|approve-memory --project UUID [--id ID] [--approve]
   drive connect --client-file PRIVATE_JSON [--profile NAME]  Authorize Drive app data

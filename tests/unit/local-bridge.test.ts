@@ -15,6 +15,8 @@ it('pairs once and rejects wrong hosts origins auth arbitrary files and revoked 
  const paired=await post('/api/v1/pair',{code:b.pairCode});expect(paired.status).toBe(200);const {token}=await paired.json() as any;
  expect((await post('/api/v1/pair',{code:b.pairCode})).status).toBe(401);
  const auth={Authorization:`Bearer ${token}`};
+ expect((await post('/api/v1/agent/export_project',{},auth)).status).toBe(400);
+ expect((await post('/api/v1/agent/review_queue',{},auth)).status).toBe(400);
  expect(await (await post('/api/v1/agent/status',{},auth)).json()).toMatchObject({provider:'local',connected:true});
  expect((await post('/api/v1/agent/save_memory',{content:'No write'},auth)).status).toBe(400);
  const wrongHost=await new Promise<number>((resolve,reject)=>{const r=request(b.url+'/api/v1/agent/get_project_state',{method:'POST',headers:{Host:'evil.example',Origin:origin,...auth,'Content-Type':'application/json'}},res=>{res.resume();resolve(res.statusCode!);});r.on('error',reject);r.end(JSON.stringify({project_id:project}));});
