@@ -283,6 +283,7 @@ Usage: continuum <command> [options]   (add --json for machine-readable output)
   storage clients|revoke|approve-memory --project UUID [--id ID] [--approve]
   drive connect --client-file PRIVATE_JSON [--profile NAME]  Authorize Drive app data
   drive status|disconnect --approve [--profile NAME]  Inspect or revoke Drive access
+  drive clear-queue --approve [--project UUID] [--profile NAME]  Stop pending Drive transfers; keep content
   drive erase --project UUID --confirm UUID --approve  Erase selected Drive project and cache
   drive join --project UUID --approve [--profile NAME]  Pair this device with a Drive project
   drive sync --project UUID  Retry pending Drive events and retrieve changes
@@ -316,6 +317,13 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
       const oauth=new DriveOAuth(osDriveCredentials(),profile);
       const metadataPath=join(statePaths(ctx.home).dir,'drive',profile+'.json');
       const metadata=await readJson<{account_id:string;scope:string;connected:boolean}>(metadataPath);
+      if(action==='clear-queue'){
+        if(!takeFlag(args,'--approve'))throw Error('Use --approve to clear pending transfers; stored local and Drive content remains');
+        const project=takeOption(args,'--project');if(project&&!UUID.test(project))throw Error('Invalid project UUID');
+        const credential=await oauth.credentials();const {DriveCache}=await import('./driveCache.ts');const {driveCachePath}=await import('./driveRuntime.ts');
+        const cache=new DriveCache(driveCachePath(ctx.home,credential.account_id),credential.account_id);
+        try{return cache.clearQueue(project);}finally{cache.close();}
+      }
       if(action==='join'||action==='sync'){
         const project=takeOption(args,'--project');if(!project||!UUID.test(project))throw Error('--project UUID is required');
         if(action==='join'&&!takeFlag(args,'--approve'))throw Error('Use --approve to authorize this device for the Drive project');

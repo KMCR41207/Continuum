@@ -131,6 +131,13 @@ test("rejects missing schema without falling back to the account database", asyn
   ).toBe(null);
   expect(calls.accountWrites).toEqual([]);
 });
+test('F04 rejects an old schema-20 compatibility response without the sync capability marker',async({page})=>{
+ const calls=await fixture(page,20,null);await page.goto('/app');await fill(page);
+ await page.getByRole('button',{name:'Continue',exact:true}).click();
+ await expect(page.getByRole('alert')).toContainText('Database setup is incomplete');
+ expect(await page.evaluate(id=>localStorage.getItem(`continuum:storage:v1:${id}`),account)).toBe(null);
+ expect(calls.accountWrites).toEqual([]);
+});
 
 test("downloads the full schema only when requested", async ({ page }) => {
   await fixture(page);
