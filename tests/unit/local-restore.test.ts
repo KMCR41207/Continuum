@@ -3,13 +3,39 @@ import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {LocalStorage} from '../../server/localStorage';
+import {LocalStorage,localStoragePath} from '../../server/localStorage';
+import {restoreWithRecovery,recoverLocalRestore} from '../../server/restoreRecovery';
+import {bindStorage} from '../../server/storageBindings';
 import {restoreLocalBackup} from '../../server/localRestore';
 import {runCommand} from '../../server/cli';
 import {createGateway} from '../../server/gateway';
 const dirs:string[]=[],stores:LocalStorage[]=[];
 afterEach(()=>{for(const store of stores.splice(0))store.close();for(const dir of dirs.splice(0))rmSync(dir,{recursive:true,force:true});});
 function setup(){const dir=mkdtempSync(join(tmpdir(),'continuum-restore-'));dirs.push(dir);const storage=new LocalStorage(join(dir,'db.sqlite'));stores.push(storage);return {dir,storage};}
+it('recovers a committed restore after credential binding fails without restoring old credentials',async()=>{
+ const source=setup().storage,project=source.createProject('Recovery','a'.repeat(64));
+ await source.call('a'.repeat(64))('save_memory',{content:'Recover this pending memory'});
+ const home=setup().dir,backup=source.exportProject(project);
+ expect(()=>restoreWithRecovery(home,backup,()=>{throw Error('Simulated credential-file failure');})).toThrow(/Simulated/);
+ const target=new LocalStorage(localStoragePath(home));stores.push(target);
+ expect(target.exportProject(project).records).toHaveLength(1);
+ expect(await recoverLocalRestore(home,project)).toMatchObject({recovered:true,credentials_rotated:true});
+ expect(await createGateway({CONTINUUM_ROUTING_HOME:home})('get_project_state',{project_id:project})).toMatchObject({revision:0});
+ expect(target.database.prepare('SELECT count(*) AS n FROM credentials WHERE project_id=? AND revoked=0').get(project)!.n).toBe(1);
+ await expect(recoverLocalRestore(home,project)).rejects.toThrow(/No unfinished/);
+});
+it('preserves a valid binding if interruption happens after its write and refuses changed restored content',async()=>{
+ const source=setup().storage,project=source.createProject('Recovery','a'.repeat(64));
+ const home=setup().dir;
+ expect(()=>restoreWithRecovery(home,source.exportProject(project),(h,p,b)=>{bindStorage(h,p,b);throw Error('Interrupted after write');})).toThrow(/Interrupted/);
+ expect(await recoverLocalRestore(home,project)).toMatchObject({existing_binding_preserved:true});
+ const otherHome=setup().dir;
+ expect(()=>restoreWithRecovery(otherHome,source.exportProject(project),()=>{throw Error('Failure');})).toThrow();
+ const target=new LocalStorage(localStoragePath(otherHome));stores.push(target);
+ target.database.prepare('UPDATE projects SET name=? WHERE id=?').run('Changed after restore',project);
+ await expect(recoverLocalRestore(otherHome,project)).rejects.toThrow(/changed/);
+ expect(target.exportProject(project).project.name).toBe('Changed after restore');
+});
 it('restores records and progress with stable identities and fresh credentials through the CLI',async()=>{
  const {dir,storage}=setup(),token='a'.repeat(64),project_id=storage.createProject('Backup QA',token),call=storage.call(token),session_id=randomUUID();
  const memory=await call('save_memory',{project_id,content:'Keep this decision'}) as any;storage.approveMemory(project_id,memory.id);

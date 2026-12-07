@@ -340,7 +340,7 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
         const origin=takeOption(args,'--origin');if(!origin)throw Error('--origin is required');
         const {startLocalBridge}=await import('./localBridge.ts');
         const bridge=await startLocalBridge({path:driveCachePath(ctx.home,credential.account_id),project,ownerToken:binding.token,origin,provider:'drive',
-          permissions:{retrieval:true,capture:takeFlag(args,'--capture'),writing:takeFlag(args,'--write'),review:takeFlag(args,'--review')},
+          permissions:{retrieval:true,capture:takeFlag(args,'--capture'),writing:takeFlag(args,'--write'),review:takeFlag(args,'--review'),backup:takeFlag(args,'--backup')},
           call:token=>async(op,body)=>callDrive(ctx.home,binding.drive_profile!,credential.account_id,token,op,body),
           review:(id,status)=>reviewDriveMemory(ctx.home,binding.drive_profile!,credential.account_id,binding.token,project,id,status)});
         const stop=()=>bridge.server.close();process.once('SIGINT',stop);process.once('SIGTERM',stop);
@@ -418,16 +418,14 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
         if(!takeFlag(args,'--approve'))throw Error('Use --approve to restore project data with new credentials');
         const file=takeOption(args,'--file');if(!file)throw Error('--file BACKUP_JSON is required');
         if((await stat(file)).size>100*1024*1024)throw Error('Backup exceeds 100 MiB');
-        const {inspectLocalBackup,restoreLocalBackup}=await import('./localRestore.ts');
-        const raw=JSON.parse(await readFile(file,'utf8')),backup=inspectLocalBackup(raw);
-        const {readBinding,bindStorage}=await import('./storageBindings.ts');
-        if(readBinding(ctx.home,backup.project.id))throw Error('Project has existing canonical storage; restore into a clean runtime');
-        const {LocalStorage,localStoragePath}=await import('./localStorage.ts');
-        const storage=new LocalStorage(localStoragePath(ctx.home)),token='ctm_'+randomBytes(32).toString('hex');
-        try{const result=restoreLocalBackup(storage,raw,token);
-          bindStorage(ctx.home,backup.project.id,{provider:'local',token});
-          return {...result,next:`continuum sync bind ${backup.project.id}`,note:'Original credentials were not restored. Review imported content before using it.'};
-        }finally{storage.close();}
+        const {restoreWithRecovery}=await import('./restoreRecovery.ts');
+        const result=restoreWithRecovery(ctx.home,JSON.parse(await readFile(file,'utf8')));
+        return {...result,next:`continuum sync bind ${result.project_id}`,note:'Original credentials were not restored. Review imported content before using it.'};
+      }
+      if(action==='recover-restore'){
+        const project=takeOption(args,'--project');
+        if(!project||!takeFlag(args,'--approve'))throw Error('Use --project UUID --approve to recover an unfinished restore');
+        return (await import('./restoreRecovery.ts')).recoverLocalRestore(ctx.home,project);
       }
       const project = takeOption(args, '--project');
       const config = await readLocalConfig(ctx.home);
@@ -451,7 +449,7 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
           if(!takeFlag(args,'--approve')) throw Error('Approve this client origin and project with --approve');
           const origin=takeOption(args,'--origin');if(!origin)throw Error('--origin is required');
           const {startLocalBridge}=await import('./localBridge.ts');
-          const bridge=await startLocalBridge({path:localStoragePath(ctx.home),project,ownerToken:token,origin,permissions:{retrieval:true,capture:takeFlag(args,'--capture'),writing:takeFlag(args,'--write'),review:takeFlag(args,'--review')}});
+          const bridge=await startLocalBridge({path:localStoragePath(ctx.home),project,ownerToken:token,origin,permissions:{retrieval:true,capture:takeFlag(args,'--capture'),writing:takeFlag(args,'--write'),review:takeFlag(args,'--review'),backup:takeFlag(args,'--backup')}});
           const stop=()=>bridge.server.close();process.once('SIGINT',stop);process.once('SIGTERM',stop);
           return {provider:'local',url:bridge.url,project_id:project,origin,pairing_code:bridge.pairCode,expires_at:bridge.expires_at,note:'Private one-use pairing code. Keep this process running. No hosted data upload.'};
         }
