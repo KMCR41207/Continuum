@@ -246,6 +246,13 @@
         <h2>Connection</h2>
       </div>
       <div class="card-body">
+        <details><summary>Pair Local SQLite or Google Drive runtime</summary>
+          <p>Start your source runtime with <code>storage bridge</code> or <code>drive bridge</code>, your project UUID, <code>--capture --approve</code> and this extension origin: <code id="runtime-origin"></code>. Keep it running. No Supabase login is required for these providers.</p>
+          <label for="runtime-provider">Storage provider</label><select id="runtime-provider"><option value="local">Local SQLite</option><option value="drive">Google Drive</option></select>
+          <label for="runtime-code">One-use runtime pairing code</label><input id="runtime-code" type="password" autocomplete="off" maxlength="64">
+          <p>Set the endpoint below to your loopback runtime address (normally http://127.0.0.1:3102), then pair. Pairing does not authorize capture: review the destination and providers and opt in afterward.</p>
+          <button type="button" id="pair-runtime">Pair selected runtime</button>
+        </details>
         <div class="field">
           <label for="appUrl">Continuum website</label>
           <input id="appUrl" name="appUrl" type="url" placeholder="http://127.0.0.1:5173">

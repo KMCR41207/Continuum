@@ -1,6 +1,7 @@
 import { api, settings, save } from "./lib/storage.js";
 import { testConnection, fetchProjects, isSupabaseEndpoint, assertPublicKey } from "./lib/api.js";
 import { conversationWebsite } from "./lib/website.js";
+import {pairRuntime,runtimeEndpoint} from './lib/runtime.js';
 
 const form = document.querySelector("#settings");
 const statusEl = document.querySelector("#status");
@@ -8,6 +9,16 @@ const historyEl = document.querySelector("#history");
 const projectSelect = document.querySelector("#project-select");
 // Every checkbox preference saved to storage.
 const TOGGLES = ["consent", "chatgpt", "claude", "captureFiles", "auto", "paused"];
+document.querySelector('#runtime-origin').textContent=api.runtime.getURL('').replace(/\/$/,'');
+document.querySelector('#pair-runtime').addEventListener('click',async()=>{
+  const code=document.querySelector('#runtime-code');
+  try{
+    const endpoint=runtimeEndpoint(form.elements.endpoint.value);
+    if(!await api.permissions.request({origins:[endpoint+'/*']}))throw Error('Runtime permission was not granted');
+    const paired=await pairRuntime(endpoint,code.value,document.querySelector('#runtime-provider').value);
+    await save(paired);code.value='';location.reload();
+  }catch(error){code.value='';setStatus(error.message,'err');}
+});
 
 function setStatus(text, type) {
   statusEl.textContent = text;
