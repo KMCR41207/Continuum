@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage } from 'node:http';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { LocalStorage } from './localStorage.ts';
 import { localRecordOperations } from './localRecords.ts';
+import type {AgentCall} from './gateway.ts';
 
 const hash = (s:string) => createHash('sha256').update(s).digest();
 export function validateBridgeOrigin(input:string) {
@@ -12,14 +13,15 @@ export function validateBridgeOrigin(input:string) {
  return origin.origin === 'null' ? `${origin.protocol}//${origin.host}` : origin.origin;
 }
 /** One approved project and client origin per running bridge. No generic file/RPC routes. */
-export async function startLocalBridge(options:{path:string;project:string;ownerToken:string;origin:string;port?:number;permissions?:{retrieval:boolean;writing:boolean;capture:boolean}}) {
+export async function startLocalBridge(options:{path:string;project:string;ownerToken:string;origin:string;port?:number;permissions?:{retrieval:boolean;writing:boolean;capture:boolean;review?:boolean};provider?:'local'|'drive';call?:(token:string)=>AgentCall;review?:(id:string,status:'approved'|'rejected')=>Promise<unknown>}) {
  const origin=validateBridgeOrigin(options.origin), storage=new LocalStorage(options.path);
  try { await storage.call(options.ownerToken)('get_project_state',{project_id:options.project}); }
  catch(error){storage.close();throw error;}
  storage.database.exec(`CREATE TABLE IF NOT EXISTS bridge_clients(hash TEXT PRIMARY KEY REFERENCES credentials(hash) ON DELETE CASCADE,origin TEXT NOT NULL)`);
+ if(!storage.database.prepare('PRAGMA table_info(bridge_clients)').all().some(column=>column.name==='review'))storage.database.exec('ALTER TABLE bridge_clients ADD COLUMN review INTEGER NOT NULL DEFAULT 0');
  let pairCode:string|null=randomBytes(24).toString('base64url');
  const expires=Date.now()+300000;
- const operations=new Set([...localRecordOperations,'get_project_state','get_project_updates','start_session','publish_progress','end_session','status','test_connection','list_projects','disconnect']);
+ const operations=new Set([...localRecordOperations,'get_project_state','get_project_updates','start_session','publish_progress','end_session','status','test_connection','list_projects','disconnect','review_memory','review_queue']);
  const counts=new Map<string,{count:number;until:number}>();
  const server=createServer(async(req,res)=>{
   const address=server.address();
@@ -43,18 +45,33 @@ export async function startLocalBridge(options:{path:string;project:string;owner
     if(requestOrigin!==origin||!pairCode||Date.now()>expires||typeof body.code!=='string'||!timingSafeEqual(hash(body.code),hash(pairCode))){send(401,{error:'Pairing unavailable or expired'});return;}
     const token='ctm_'+randomBytes(32).toString('hex');
     storage.grant(options.project,token,options.permissions??{retrieval:true,writing:false,capture:true});
-    storage.database.prepare('INSERT INTO bridge_clients VALUES(?,?)').run(hash(token).toString('hex'),origin);
+    storage.database.prepare('INSERT INTO bridge_clients(hash,origin,review) VALUES(?,?,?)').run(hash(token).toString('hex'),origin,Number(options.permissions?.review===true));
     pairCode=null;
-    send(200,{token,project_id:options.project,provider:'local'});return;
+    send(200,{token,project_id:options.project,provider:options.provider??'local',permissions:{...options.permissions,review:options.permissions?.review===true}});return;
    }
    const operation=req.url?.match(/^\/api\/v1\/agent\/([a-z_]+)$/)?.[1];
    if(!operation||!operations.has(operation)){send(404,{error:'Operation unavailable'});return;}
    const token=req.headers.authorization?.match(/^Bearer (ctm_[a-f0-9]{64})$/)?.[1];
    if(!token){send(401,{error:'Authentication required'});return;}
-   const client=storage.database.prepare('SELECT origin FROM bridge_clients WHERE hash=?').get(hash(token).toString('hex'));
+   const client=storage.database.prepare('SELECT origin,review FROM bridge_clients WHERE hash=?').get(hash(token).toString('hex'));
    if(!client||client.origin!==requestOrigin){send(403,{error:'Client not paired'});return;}
    const args=await readBody(req,15000000);
-   send(200,await storage.call(token)(operation,args));
+   if(args.project_id!=null&&args.project_id!==options.project)throw Error('Project access denied');
+   args.project_id=options.project;
+   // Owner review is an explicitly approved browser capability, never an agent tool.
+   if(operation==='review_memory'||operation==='review_queue'){
+    await storage.call(token)('get_project_state',{project_id:options.project});
+    if(!client.review)throw Error('Memory review was not approved for this client');
+    if(operation==='review_queue'){
+      const records=storage.database.prepare("SELECT id,body,version FROM records WHERE project_id=? AND kind='memory' AND deleted=0").all(options.project).map(row=>({...JSON.parse(String(row.body)),id:row.id,version:row.version}));
+      send(200,records.filter(row=>row.status==='pending'));return;
+    }
+    if(typeof args.id!=='string'||!['approved','rejected'].includes(String(args.status)))throw Error('Invalid review');
+    const result=options.review?await options.review(args.id,args.status as 'approved'|'rejected'):storage.reviewMemory(options.project,args.id,args.status as 'approved'|'rejected');
+    send(200,result);return;
+   }
+   const result=await (options.call?options.call(token):storage.call(token))(operation,args);
+   send(200,result);
   }catch{send(400,{error:'Request denied or invalid; no persistence acknowledged'});}
  });
  server.requestTimeout=15000;server.headersTimeout=10000;server.keepAliveTimeout=1000;

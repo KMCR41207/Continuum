@@ -287,6 +287,9 @@ Usage: continuum <command> [options]   (add --json for machine-readable output)
   drive erase --project UUID --confirm UUID --approve  Erase selected Drive project and cache
   drive join --project UUID --approve [--profile NAME]  Pair this device with a Drive project
   drive sync --project UUID  Retry pending Drive events and retrieve changes
+  drive bridge --project UUID --origin ORIGIN --approve [--capture --write --review]  Pair browser/extension with Drive
+  drive review-memory --project UUID --id UUID --status approved|rejected --approve  Owner review
+  drive export --project UUID  Export a logical snapshot of the selected Drive cache
   setup-ide --approve [--hooks codex,cursor]  Install project adapters
   projects                     List projects this token can access
   sync bind|start|pull|state|publish|end|flush|evidence  Versioned project synchronization
@@ -317,6 +320,32 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
       const oauth=new DriveOAuth(osDriveCredentials(),profile);
       const metadataPath=join(statePaths(ctx.home).dir,'drive',profile+'.json');
       const metadata=await readJson<{account_id:string;scope:string;connected:boolean}>(metadataPath);
+      if(['bridge','review-memory','export'].includes(action??'')){
+        const project=takeOption(args,'--project');if(!project||!UUID.test(project))throw Error('--project UUID is required');
+        const {readBinding}=await import('./storageBindings.ts');const binding=readBinding(ctx.home,project);
+        if(binding?.provider!=='drive')throw Error('Project is not bound to Drive');
+        const {driveAuthorization,driveCachePath,callDrive,reviewDriveMemory}=await import('./driveRuntime.ts');
+        const authorization=driveAuthorization(binding.drive_profile!),credential=await authorization.credentials();
+        if(credential.account_id!==binding.drive_account)throw Error('Drive account mismatch');
+        if(action==='review-memory'){
+          const id=takeOption(args,'--id'),status=takeOption(args,'--status');
+          if(!takeFlag(args,'--approve')||!id||!['approved','rejected'].includes(status??''))throw Error('Owner review requires --id UUID --status approved|rejected --approve');
+          return reviewDriveMemory(ctx.home,binding.drive_profile!,credential.account_id,binding.token,project,id,status as 'approved'|'rejected');
+        }
+        if(action==='export'){
+          const {DriveCache}=await import('./driveCache.ts');const cache=new DriveCache(driveCachePath(ctx.home,credential.account_id),credential.account_id);
+          try{cache.local.invoke(binding.token,'get_project_state',{project_id:project});return cache.local.exportProject(project);}finally{cache.close();}
+        }
+        if(!takeFlag(args,'--approve'))throw Error('Approve this exact client origin with --approve');
+        const origin=takeOption(args,'--origin');if(!origin)throw Error('--origin is required');
+        const {startLocalBridge}=await import('./localBridge.ts');
+        const bridge=await startLocalBridge({path:driveCachePath(ctx.home,credential.account_id),project,ownerToken:binding.token,origin,provider:'drive',
+          permissions:{retrieval:true,capture:takeFlag(args,'--capture'),writing:takeFlag(args,'--write'),review:takeFlag(args,'--review')},
+          call:token=>async(op,body)=>callDrive(ctx.home,binding.drive_profile!,credential.account_id,token,op,body),
+          review:(id,status)=>reviewDriveMemory(ctx.home,binding.drive_profile!,credential.account_id,binding.token,project,id,status)});
+        const stop=()=>bridge.server.close();process.once('SIGINT',stop);process.once('SIGTERM',stop);
+        return {provider:'drive',url:bridge.url,project_id:project,origin,pairing_code:bridge.pairCode,expires_at:bridge.expires_at,note:'Private one-use pairing code. Keep this runtime running. Drive remains canonical; offline writes stay in its local outbox.'};
+      }
       if(action==='clear-queue'){
         if(!takeFlag(args,'--approve'))throw Error('Use --approve to clear pending transfers; stored local and Drive content remains');
         const project=takeOption(args,'--project');if(project&&!UUID.test(project))throw Error('Invalid project UUID');
@@ -422,7 +451,7 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
           if(!takeFlag(args,'--approve')) throw Error('Approve this client origin and project with --approve');
           const origin=takeOption(args,'--origin');if(!origin)throw Error('--origin is required');
           const {startLocalBridge}=await import('./localBridge.ts');
-          const bridge=await startLocalBridge({path:localStoragePath(ctx.home),project,ownerToken:token,origin,permissions:{retrieval:true,capture:takeFlag(args,'--capture'),writing:takeFlag(args,'--write')}});
+          const bridge=await startLocalBridge({path:localStoragePath(ctx.home),project,ownerToken:token,origin,permissions:{retrieval:true,capture:takeFlag(args,'--capture'),writing:takeFlag(args,'--write'),review:takeFlag(args,'--review')}});
           const stop=()=>bridge.server.close();process.once('SIGINT',stop);process.once('SIGTERM',stop);
           return {provider:'local',url:bridge.url,project_id:project,origin,pairing_code:bridge.pairCode,expires_at:bridge.expires_at,note:'Private one-use pairing code. Keep this process running. No hosted data upload.'};
         }

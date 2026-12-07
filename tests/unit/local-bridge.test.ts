@@ -25,3 +25,18 @@ it('pairs once and rejects wrong hosts origins auth arbitrary files and revoked 
  s.revoke(token);expect((await post('/api/v1/agent/status',{},auth)).status).toBe(400);
  }finally{await new Promise<void>((resolve,reject)=>b.server.close(e=>e?reject(e):resolve()));s.close();rmSync(dir,{recursive:true,force:true});}
 });
+it('approved Drive browser bridge routes capture to the Drive outbox and gates owner review separately',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'continuum-drive-bridge-'));const {DriveCache}=await import('../../server/driveCache');const cache=new DriveCache(join(dir,'cache.sqlite'),'fixture');const owner='a'.repeat(64),project=crypto.randomUUID();cache.attach(project,'Drive',owner);
+ const bridge=await startLocalBridge({path:join(dir,'cache.sqlite'),project,ownerToken:owner,origin:'https://website.example',port:0,provider:'drive',permissions:{retrieval:true,writing:true,capture:true,review:true},call:token=>async(op,args)=>cache.execute(token,op,args),review:async(id,status)=>cache.reviewMemory(owner,project,id,status)});
+ try{
+  const post=(op:string,body:any,token?:string)=>fetch(bridge.url+op,{method:'POST',headers:{Origin:'https://website.example','Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{})},body:JSON.stringify(body)});
+  const paired=await (await post('/api/v1/pair',{code:bridge.pairCode})).json();expect(paired.provider).toBe('drive');
+  const saved=await (await post('/api/v1/agent/save_memory',{content:'Reviewed by owner'},paired.token)).json();
+  expect(await (await post('/api/v1/agent/search_memory',{},paired.token)).json()).toHaveLength(0);
+  expect(await (await post('/api/v1/agent/review_queue',{},paired.token)).json()).toHaveLength(1);
+  expect((await post('/api/v1/agent/review_memory',{id:saved.id,status:'approved',project_id:crypto.randomUUID()},paired.token)).status).toBe(400);
+  expect((await post('/api/v1/agent/review_memory',{id:saved.id,status:'approved'},paired.token)).status).toBe(200);
+  expect(await (await post('/api/v1/agent/search_memory',{},paired.token)).json()).toHaveLength(1);
+  expect(cache.status().pending).toBe(2);
+ }finally{await new Promise<void>(resolve=>bridge.server.close(()=>resolve()));cache.close();rmSync(dir,{recursive:true,force:true});}
+});

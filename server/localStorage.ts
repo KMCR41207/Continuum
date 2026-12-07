@@ -52,10 +52,17 @@ export class LocalStorage {
     return { schema_version: 2, provider: "local", project: row, updates: this.database.prepare("SELECT id,session_id,revision,base_revision,idempotency_key,payload,conflict,request_kind,end_status,created_at FROM updates WHERE project_id=? ORDER BY revision").all(project), records:this.database.prepare('SELECT * FROM records WHERE project_id=? ORDER BY created_at,id').all(project) };
   }
   approveMemory(project: string, id: string) {
-    const row=this.database.prepare("SELECT body FROM records WHERE id=? AND project_id=? AND kind='memory' AND deleted=0").get(id,project);
+    return this.reviewMemory(project,id,'approved');
+  }
+  reviewMemory(project:string,id:string,status:'approved'|'rejected') {
+    if(!['approved','rejected'].includes(status))throw Error('Invalid memory review');
+    const row=this.database.prepare("SELECT body,version FROM records WHERE id=? AND project_id=? AND kind='memory' AND deleted=0").get(id,project);
     if(!row) throw Error('Memory unavailable');
-    const body={...JSON.parse(String(row.body)),status:'approved'};
+    const previous=JSON.parse(String(row.body));
+    if(previous.status===status)return {id,persisted:true,version:Number(row.version)};
+    const body={...previous,status};
     this.database.prepare('UPDATE records SET body=?,version=version+1,updated_at=? WHERE id=? AND project_id=?').run(JSON.stringify(body),new Date().toISOString(),id,project);
+    return {id,persisted:true,version:Number(row.version)+1};
   }
   deleteProject(project: string) { this.database.prepare("DELETE FROM projects WHERE id=?").run(project); }
   transaction<T>(fn: () => T): T {

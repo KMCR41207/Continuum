@@ -14,6 +14,17 @@ export function driveAuthorization(profile:string){
  if(!/^[a-zA-Z0-9_-]{1,100}$/.test(profile))throw Error('Invalid Drive profile');
  return new DriveOAuth(osDriveCredentials(),profile);
 }
+/** Private owner action used by approved CLI/browser review, not ordinary agent RPC. */
+export async function reviewDriveMemory(home:string,profile:string,account:string,token:string,project:string,id:string,status:'approved'|'rejected'){
+ const authorization=driveAuthorization(profile);
+ if((await authorization.credentials()).account_id!==account)throw Error('Drive account mismatch');
+ const cache=new DriveCache(driveCachePath(home,account),account);
+ try{
+  const result=cache.reviewMemory(token,project,id,status);
+  let connection='connected';try{await cache.sync(new DriveTransport(authorization,account));}catch{connection='unavailable';}
+  return {...result,sync_status:{...cache.status(),connection}};
+ }finally{cache.close();}
+}
 /** One bounded sync attempt per request; offline writes remain durable in the account cache. */
 export async function callDrive(home:string,profile:string,account:string,token:string,operation:string,args:Record<string,unknown>={}){
  const authorization=driveAuthorization(profile);

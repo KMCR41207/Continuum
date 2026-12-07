@@ -7,7 +7,7 @@ import {z} from 'zod';
 
 const eventSchema=z.object({schema_version:z.literal(1),event_id:z.uuid(),account_id:z.string().min(1).max(200),project_id:z.uuid(),project_name:z.string().min(1).max(200),actor_id:z.uuid(),lamport:z.number().int().positive().max(Number.MAX_SAFE_INTEGER),created_at:z.iso.datetime(),operation:z.string().max(50),args:z.record(z.string(),z.unknown()),record:z.record(z.string(),z.unknown()).optional(),record_parents:z.array(z.uuid()).max(10000).optional()}).strict();
 type Event=z.infer<typeof eventSchema>;
-const mutations=new Set(['start_session','publish_progress','end_session','capture_conversation','save_memory','save_project_note','update_memory','save_project_file','delete_record','save_preferences']);
+const mutations=new Set(['start_session','publish_progress','end_session','capture_conversation','save_memory','save_project_note','update_memory','save_project_file','delete_record','save_preferences','review_memory']);
 const hash=(s:string)=>createHash('sha256').update(s).digest('hex');
 /** Account-specific cache. Revisions remain local ingestion cursors, not global transactions. */
 export class DriveCache{
@@ -35,8 +35,20 @@ export class DriveCache{
   });
  }
  execute(token:string,operation:string,args:Record<string,unknown>={}){
+  return this.perform(token,operation,args,false);
+ }
+ reviewMemory(token:string,project:string,id:string,status:'approved'|'rejected'){
+  return this.perform(token,'review_memory',{project_id:project,id,status},true);
+ }
+ private perform(token:string,operation:string,args:Record<string,unknown>,ownerReview:boolean){
   return this.local.transaction(()=>{
-   const result=this.local.invoke(token,operation,args,false) as any;
+   let result:any;
+   if(ownerReview){
+    this.local.invoke(token,'get_project_state',{project_id:args.project_id},false);
+    const credential=this.local.database.prepare('SELECT writing FROM credentials WHERE hash=? AND revoked=0').get(hash(token));
+    if(!credential?.writing)throw Error('Owner review requires write access');
+    result=this.local.reviewMemory(String(args.project_id),String(args.id),args.status as 'approved'|'rejected');
+   }else result=this.local.invoke(token,operation,args,false) as any;
    if(!mutations.has(operation))return Array.isArray(result)?result:{...result,provider:'drive',revision_scope:'local-cache',sync_status:this.status()};
    const pid=String(args.project_id??this.local.database.prepare('SELECT project_id FROM credentials WHERE hash=?').get(hash(token))?.project_id);
    const project=this.local.database.prepare('SELECT name FROM projects WHERE id=?').get(pid);if(!project)throw Error('Project unavailable');

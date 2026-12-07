@@ -119,3 +119,15 @@ it('merges the same conversation captured independently by two offline devices w
  const left=a.execute(token,'get_conversation',{id:first.id}) as any,right=b.execute(token,'get_conversation',{id:first.id}) as any;
  expect(left.messages).toEqual(right.messages);expect(left.conflict_versions).toHaveLength(2);
 });
+it('owner memory approval and rejection replicate while agent writes cannot approve themselves',async()=>{
+ const a=cache().s,b=cache().s,remote=cloud(),project=randomUUID(),token='a'.repeat(64);a.attach(project,'Review',token);b.attach(project,'Review',token);
+ const memory=a.execute(token,'save_memory',{content:'Owner-reviewed context'}) as any;
+ expect(a.execute(token,'search_memory',{})).toHaveLength(0);
+ expect(()=>a.execute(token,'review_memory',{project_id:project,id:memory.id,status:'approved'})).toThrow();
+ a.reviewMemory(token,project,memory.id,'approved');await a.sync(remote);await b.sync(remote);
+ expect(b.execute(token,'search_memory',{})).toEqual([expect.objectContaining({id:memory.id,status:'approved'})]);
+ a.reviewMemory(token,project,memory.id,'rejected');await a.sync(remote);
+ b.local.database.prepare("DELETE FROM drive_meta WHERE key='cursor'").run();await b.sync(remote);
+ expect(b.execute(token,'search_memory',{})).toHaveLength(0);
+ expect(()=>a.reviewMemory(token,randomUUID(),memory.id,'approved')).toThrow(/access/i);
+});
