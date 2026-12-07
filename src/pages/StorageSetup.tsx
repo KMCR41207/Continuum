@@ -47,6 +47,7 @@ export function StorageSetup({ accountId }: { accountId: string }) {
   }
   async function connect(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if(!accountId){setError('Sign in to your Continuum account before connecting Personal Supabase. Local and Drive runtime pairing do not require this login.');return;}
     setBusy(true);
     setError("");
     setNotice("");
@@ -131,26 +132,29 @@ export function StorageSetup({ accountId }: { accountId: string }) {
         <h2>Choose where your memory lives.</h2>
         <p>Your projects, conversations and memories belong to you. Choose how Continuum stores and synchronizes your data.</p>
         <details>
-          <summary>Local SQLite — CLI preview</summary>
+          <summary>Local Storage — Beginner</summary>
           <p>Setup: Low. Data location: This device. Offline: Local agents. Cross-device: None by default. Concurrency: Local transactions with serialized writes.</p>
           <ul><li>No cloud database or hosted account required for supported local operations.</li><li>Device loss can lose local-only data: export a backup.</li><li>Pair the browser with an explicitly approved local runtime. The runtime must stay running; extension acceptance testing is pending.</li></ul>
           <p>This is unreleased source functionality. The published 0.3.0 package does not include Local storage.</p>
           <pre><code>continuum configure-storage --provider local --approve --name "My project"</code></pre>
-          <a className="text-link" href="/local">Open Local pairing and workspace</a>
-        </details>
-        <details open>
-          <summary>Personal Supabase — available</summary>
-          <p>Setup: Advanced. Data location: Your Supabase project. Cross-device: Yes. Concurrency: PostgreSQL transactions. Cost: Your plan and usage.</p>
-          <ul><li>You control your database and its access rules.</li><li>Hosted operations need internet; the CLI queues authored progress for retry.</li><li>Follow the existing setup below.</li></ul>
+          <a className="button secondary" href="/local">Set up Local Storage</a>
         </details>
         <details>
-          <summary>Google Drive — private testing, not publicly available</summary>
+          <summary>Google Drive — Beginner · source preview</summary>
           <p>The source preview uses your Google account's app-specific drive.appdata storage, a local cache and pending uploads. It does not upload the live SQLite database.</p>
+          <p>Setup: Google consent plus runtime pairing. Data ownership: your Google account. Offline: cached reads and queued writes on this device. Cross-device: eventual synchronization when online; concurrent versions are retained for review.</p>
           <ul><li>Uses your Drive storage and API quotas.</li><li>Requires Google consent and a supported OS credential store.</li><li>Live Google authorization, cross-device acceptance and public OAuth release are still pending. The published 0.3.0 package does not include this provider.</li></ul>
+          <a className="button secondary" href="/local?provider=drive">Connect an authorized Drive runtime</a>
+        </details>
+        <details>
+          <summary>Personal Supabase — Advanced</summary>
+          <p>Setup: Advanced. Data location: Your Supabase project. Cross-device: Yes. Concurrency: PostgreSQL transactions. Cost: Your plan and usage.</p>
+          <ul><li>You control your database and its access rules.</li><li>Hosted operations need internet; the CLI queues authored progress for retry.</li><li>Follow the Personal Supabase setup below. Local and Drive users can skip it.</li></ul>
         </details>
         <p>Choosing a different provider must be explicit. Existing data is not automatically moved or copied.</p>
       </section>
       <section className="app-section onboarding-step">
+        <h2>Personal Supabase setup only</h2>
         <ol className="storage-instructions">
           <li>
             <strong>Create your database.</strong> Open{" "}
@@ -216,6 +220,7 @@ export function StorageSetup({ accountId }: { accountId: string }) {
         </p>
         {error ? <Notice error>{error}</Notice> : null}
         {notice ? <Notice>{notice}</Notice> : null}
+        {!accountId&&<p>Local and Drive runtime pairing work without a hosted account. <a href="/signin">Sign in</a> to configure Personal Supabase.</p>}
         <form onSubmit={connect}>
           <label>
             Supabase Project URL
@@ -257,7 +262,7 @@ export function StorageSetup({ accountId }: { accountId: string }) {
               <option value="signup">Create database account</option>
             </select>
           </label>
-          <button className="button" disabled={busy}>
+          <button className="button" disabled={busy||!accountId}>
             {busy ? "Checking your database…" : "Continue"}
           </button>
         </form>

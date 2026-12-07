@@ -65,6 +65,5 @@ export function StorageAccountGate({ children }: { children: ReactNode }) {
 export function StorageSetupPage() {
   const { session, loading } = useAuth();
   if (loading) return <p role="status">Restoring your account…</p>;
-  if (!session) return <Navigate to="/signin" replace />;
-  return <StorageSetup accountId={session.user.id} />;
+  return <StorageSetup accountId={session?.user.id??''} />;
 }
