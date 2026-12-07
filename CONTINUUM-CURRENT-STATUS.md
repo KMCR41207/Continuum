@@ -167,3 +167,10 @@ Nine logical commits were published directly to `KMCR41207/Continuum` main, thro
 ### Suggested question for the Continuum planning chat
 
 Given this verified update, which original acceptance criteria are still missing? Prioritize the smallest remaining tasks for reliable personal-database capture, stable up-to-date IDE reads and safe setup. Distinguish configuration/verification work from genuinely missing implementation; do not count earlier reported test totals or planned feature names as proof of completion.
+# 7 December 2026 — Phase 2 security branch (not deployed)
+
+Branch `security/phase2-2026-12-06` is based on `43221f5`. The approved source work is documented in `docs/security/PRE-RELEASE-SECURITY-AUDIT.md`, including commits, red-to-green evidence and limits. Final local results: 250 unit/database tests, 44 extension tests, 14 workspace browser checks and 12 personal-storage browser checks passed. Windows MCP process launch, TypeScript/production build and Chrome/Firefox source builds passed. Tests used disposable/local fixtures; live provider accounts and production synchronization were not accessed.
+
+Migration 022 repairs sync compatibility detection; migration 023 adds explicit owner-confirmed personal-workspace erasure. Neither was applied hosted. Migration must precede frontend rollout, including for existing schema-20 users. CSP remains report-only in repository configuration. Public site/API, extension downloads and published npm package are unchanged; no push, deployment, publication, history rewrite or real-user data deletion occurred.
+
+Credential rotation/event review, actual Chroma deployment/isolation, disposable hosted SQL, live OAuth/IDE/provider journeys, legacy unknown-age queue review and policy/operator approvals remain unresolved. Security/legal documents are drafts for Phase 3 review. Stop before Phase 3 until owner approval.

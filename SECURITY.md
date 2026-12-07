@@ -1,5 +1,17 @@
 # Security maintenance
 
+## Phase 2 source review, 7 December 2026 — draft release preparation
+
+This branch is not deployed or published. See `docs/security/PRE-RELEASE-SECURITY-AUDIT.md` for finding-level evidence and limitations. Historical verification below applies to its stated date, not the current production release.
+
+Reporting contact: **[OWNER: monitored security contact]**. Operator: **[OWNER: legal identity and jurisdiction]**. No response SLA is promised until an owner approves it. Do not submit passwords, tokens, private conversations or personal database dumps in public issues. Report a sanitized description and credential fingerprint only.
+
+Current source pins cross-spawn 7.1.1; the post-patch npm production audit reported zero advisories. Chroma remains an affected optional dependency: isolation is not a patch. `npm run security:scan` scans HEAD; `npm run security:scan -- --staged` scans staged content, printing fingerprints only. CI includes the same source gate. `npm run compose:safe -- check` validates resolved Compose configuration without starting services; use the guarded launcher for optional Compose startup. It cannot prevent someone deliberately bypassing the launcher.
+
+Do not claim E2EE or zero knowledge. SQLite, Drive caches and offline queues are plaintext at the application layer. Stored memories never auto-expire. Pending transfers expire after seven days when the runtime next checks them. Disconnect revokes/removes credentials and clears matching queues; it does not erase content. Explicit scoped erasure is separate and does not erase other devices, exports or provider backups.
+
+Owner-only release blockers remain: revoke the historically committed credential and review events; rotate the disclosed Supabase service-role key in host secret settings; confirm whether any optional Chroma stack is deployed. No production access or credential rotation occurred in Phase 2. Do not rewrite history without separate approval.
+
 Keep passwords, service-role keys, scoped agent tokens, live MCP configurations,
 private captures, and database backups out of Git and browser builds. The tracked
 `.env` and MCP examples are templates; real credentials belong in ignored local

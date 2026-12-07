@@ -2,6 +2,8 @@
 
 Phase 2 preparation only. No hosted SQL or frontend deployment has occurred.
 
+The separate F06 erasure control also adds migration 023. Review it independently on disposable staging before exposing that control; it grants only authenticated owner-confirmed erasure of an unshared workspace, not an agent deletion tool. Apply required reviewed database changes before the frontend. This document does not authorize either hosted execution.
+
 Order is **database migration first, frontend second**. New frontend requires `schema_version:20`, `sync_schema_version:21`, `compatible:true`. Schema 20 remains the older RPC contract version; the separate sync capability marker prevents old databases from being accepted silently.
 
 SQL: `supabase/migrations/202610310022_sync_storage_compatibility.sql`.

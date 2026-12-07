@@ -1,0 +1,20 @@
+# Data flow and retention — DRAFT
+
+Operator **[IDENTITY]**, contact **[CONTACT]**, processing regions **[REGIONS]**, hosting-log retention **[OWNER DECISION]**, backup retention **[OWNER DECISION]**. These placeholders are release gates, not statements of fact.
+
+| Store / flow | Data, access and lifecycle |
+|---|---|
+| Central Supabase account | Email/provider identity and account sessions. Operator determines account/security purposes. Account deletion is separate from personal workspace erasure. Exact operator retention and region pending. |
+| Personal Supabase | User-selected database holds chats, memories, projects, progress and scoped access. RPC/RLS enforce access; owning storage alone is not a legal exemption. Memories do not auto-expire. New owner-only workspace erasure deletes cascading workspace records, requires typed UUID and rejects shared workspaces. Auth identity, other workspaces and provider backups remain. |
+| Local SQLite | Device-local content and progress, with private binding credentials. Plain SQLite/WAL; no application-level encryption or forensic-erasure claim. Disconnect preserves the file and content. Explicit approved project erasure deletes its records/credentials, leaving other projects, replicas and backups. |
+| Drive | appDataFolder event files, local SQLite cache and OS-stored OAuth credentials. Pending transfer eligibility expires after seven days; local stored event/history content remains. Disconnect clears queues and credentials while retaining cache and cloud content. Confirmed project erasure deletes matching remote event files and selected cache project. Other devices/backups remain; disconnect peers first because they can recreate cached content. |
+| Extension | Visible messages, titles/source addresses and separately opted-in attachment names/links; no attachment file bytes in this capture path. Browser profile stores scoped token and pending captures. Controls default off; updates require new consent. Disconnect clears matching credentials/queue; separate confirmed extension erasure clears its own history and duplicate markers, not saved storage content. |
+| CLI / IDE | Private project binding, repository fingerprint, branch/commit/filenames, progress and bounded outbox. No source upload implied. Pending entries expire after seven days; clear manually with `continuum sync clear-queue --approve --agent AGENT` from the bound project. Stored database memories do not expire. |
+| API / worker | Render receives configured API operations; optional extraction can send text to the selected external provider. Current production processing flags were read-only observed disabled in Phase 1; Phase 2 did not access production. Provider, region, contract and log retention require owner confirmation. |
+| Hosting / distribution | Vercel/Render/npm/Google and database providers can receive request/account metadata. Telemetry, subprocessor and backup inventories remain incomplete. No anonymity or universal no-access claim. |
+
+Seven-day expiry is checked on runtime access/retry/startup; software cannot physically purge a closed browser or powered-off device at an exact deadline. Legacy entries without a trustworthy timestamp receive a migration timestamp; owner should review/clear older unknown-age queues before rollout. Stored memories are never automatically expired.
+
+Manual controls: extension Settings → Clear queue; CLI `sync clear-queue --approve --agent codex` (selected project/root/destination/agent); Drive `drive clear-queue --approve --profile NAME` with optional `--project UUID`. Disconnect cannot guarantee remote revocation during an outage: the result explicitly reports unconfirmed revocation and instructs owner removal in Connections/Google connected-app settings. Environment-supplied credentials must be removed by the user.
+
+Roles require review: operator ordinarily controls account/operational purposes; customer content roles depend on actual processing/instructions and contracts. Local-only content may remain local while account/hosting metadata follows a different route. Retention/deletion notices and processor agreements must match those facts.
