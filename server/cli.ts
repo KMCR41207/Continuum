@@ -375,11 +375,11 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
         const project=takeOption(args,'--project'),confirmation=takeOption(args,'--confirm');
         if(!project||!takeFlag(args,'--approve')||confirmation!==project)throw Error('Use --project UUID --confirm SAME_UUID --approve to erase this selected Drive project');
         const credential=await oauth.credentials();
-        const {readBinding}=await import('./storageBindings.ts');const binding=readBinding(ctx.home,project);
+        const {readBinding}=await import('./storageBindings.ts');const binding=readBinding(ctx.home,project,true);
         if(binding?.provider!=='drive'||binding.drive_profile!==profile||binding.drive_account!==credential.account_id)throw Error('Selected project does not match this Drive profile');
         const {DriveCache}=await import('./driveCache.ts');const {driveCachePath}=await import('./driveRuntime.ts');const {DriveTransport}=await import('./driveTransport.ts');const {eraseDriveProject,forgetDestination}=await import('./storagePrivacy.ts');
         const cache=new DriveCache(driveCachePath(ctx.home,credential.account_id),credential.account_id);
-        try{const result=await eraseDriveProject(cache,new DriveTransport(oauth,credential.account_id),project,confirmation);await forgetDestination(ctx.home,binding.token,{CONTINUUM_STORAGE_PROVIDER:'drive',CONTINUUM_DRIVE_ACCOUNT:credential.account_id});return result;}finally{cache.close();}
+        try{const result=await eraseDriveProject(cache,new DriveTransport(oauth,credential.account_id),project,confirmation);if(binding.token)await forgetDestination(ctx.home,binding.token,{CONTINUUM_STORAGE_PROVIDER:'drive',CONTINUUM_DRIVE_ACCOUNT:credential.account_id});return result;}finally{cache.close();}
       }
       throw Error('Use drive connect --client-file PRIVATE_JSON | status | disconnect --approve [--profile NAME]');
     }

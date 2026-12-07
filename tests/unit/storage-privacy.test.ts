@@ -7,6 +7,14 @@ it('F06: local disconnect revokes the credential but never deletes stored record
   expect(()=>s.invoke(token,'status')).toThrow(/revoked/);expect(s.database.prepare('SELECT count(*) n FROM records').get()!.n).toBe(1);
  }finally{s.close();await rm(root,{recursive:true,force:true});}
 });
+it('F06: Drive erasure can inspect disconnected metadata while gateways remain blocked',async()=>{
+ const {bindStorage,readBinding}=await import('../../server/storageBindings');const {forgetDriveProfile}=await import('../../server/storagePrivacy');
+ const root=await mkdtemp(join(tmpdir(),'continuum-drive-disconnect-')),project=randomUUID(),token='ctm_'+'a'.repeat(64);
+ try{bindStorage(root,project,{provider:'drive',token,drive_profile:'qa',drive_account:'account'});await forgetDriveProfile(root,'qa','account');
+  expect(()=>readBinding(root,project)).toThrow(/disconnected/);
+  expect(readBinding(root,project,true)).toMatchObject({provider:'drive',token:'',drive_profile:'qa',drive_account:'account'});
+ }finally{await rm(root,{recursive:true,force:true});}
+});
 it('F06: the local filesystem owner can explicitly erase a project after disconnect without reactivating credentials',async()=>{
  const {localStoragePath}=await import('../../server/localStorage');const {bindStorage}=await import('../../server/storageBindings');const {forgetDestination}=await import('../../server/storagePrivacy');const {runCommand}=await import('../../server/cli');
  const root=await mkdtemp(join(tmpdir(),'continuum-erasure-after-disconnect-')),s=new LocalStorage(localStoragePath(root)),token='ctm_'+'a'.repeat(64);
