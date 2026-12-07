@@ -11,6 +11,8 @@ import { Empty, Notice, Modal } from "../../components/ui";
 import { useWorkspace } from "../../components/AppLayout";
 import { useRpc } from "../../lib/product";
 import { MemoryRelationships } from "../../components/MemoryRelationships";
+import {runtimeSelected} from '../../lib/runtimeBackend';
+import {readRuntimePair,runtimeRequest} from '../../lib/runtimeStorage';
 const categories: readonly string[] = selfHosted ? [...originalCategories, "Technical architecture", "Coding conventions"] : originalCategories;
 export function Memories() {
   const { workspace } = useWorkspace();
@@ -25,6 +27,7 @@ export function Memories() {
   });
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Memory | null>(null);
+  const [proposalError,setProposalError]=useState('');
   const status = params.get("status") || "active";
   const search = useRpc<{ items: Memory[]; total: number }>("search_memories", {
     p_workspace: workspace.id,
@@ -64,6 +67,7 @@ export function Memories() {
           </button>
         ))}
       </div>
+      {runtimeSelected()&&<form className="app-section" onSubmit={async e=>{e.preventDefault();const form=e.currentTarget;setProposalError('');try{await runtimeRequest(readRuntimePair()!,'save_memory',{content:String(new FormData(form).get('content'))});form.reset();setParams({status:'pending'});await search.reload();}catch(error){setProposalError(errorMessage(error));}}}><label>Propose a memory<textarea name="content" required maxLength={4000}/></label><button className="button">Save for review</button>{proposalError&&<Notice error>{proposalError}</Notice>}</form>}
       <div className="filter-bar">
         <label className="search-field">
           <Search size={16} />

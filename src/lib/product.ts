@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, useRef } from "react";
 import { db, personalStorageRequired } from "./supabase";
 import { errorMessage } from "./api";
 import { selfHosted, localRequest } from "./localBackend";
+import {runtimeSelected} from './runtimeBackend';
 export function useRpc<T>(name: string, args: Record<string, unknown>) {
   const key = JSON.stringify(args);
   const [data, setData] = useState<T | null>(null);
@@ -35,6 +36,10 @@ export function useRpc<T>(name: string, args: Record<string, unknown>) {
   return { data, error, loading, reload };
 }
 export async function productApi(path: string, body?: unknown) {
+  if(runtimeSelected()){
+    if(path==='/api/config')return {billing:false,accountDeletion:false,semantic:false,extraction:false};
+    throw Error('This hosted operation is unavailable for the selected runtime. No fallback was used.');
+  }
   if (personalStorageRequired) {
     if (path === "/api/config") return { billing: false, accountDeletion: false, semantic: false, extraction: false };
     throw new Error("This operation needs a server connected to your personal database. Continuum's account server cannot access your private project.");

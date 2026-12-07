@@ -26,7 +26,8 @@ import {
   ArrowUpRight,
 } from "lucide-react";
 import { Brand, Notice, ActionLink, PageLoading } from "./ui";
-import { useAuth } from "../lib/AuthContext";
+import { useAuth,AuthProvider } from "../lib/AuthContext";
+import {runtimeSelected,runtimeBackend} from '../lib/runtimeBackend';
 import { configured, db, personalStorageRequired, accountDb } from "../lib/supabase";
 import { StorageAccountGate } from "./PersonalStorageGate";
 import { selfHosted } from "../lib/localBackend";
@@ -38,6 +39,7 @@ const WorkspaceContext = createContext<{
 }>({ workspace: null as unknown as Workspace, reload: async () => {} });
 export const useWorkspace = () => useContext(WorkspaceContext);
 export function AppLayout() {
+  if(runtimeSelected())return <AuthProvider client={runtimeBackend}><WorkspaceLayout /></AuthProvider>;
   return personalStorageRequired ? <StorageAccountGate><WorkspaceLayout /></StorageAccountGate> : <WorkspaceLayout />;
 }
 function WorkspaceLayout() {
@@ -68,7 +70,7 @@ function WorkspaceLayout() {
   useEffect(() => {
     void reload();
   }, [reload]);
-  if (!configured)
+  if (!configured&&!runtimeSelected())
     return (
       <div className="configuration-page">
         <Brand />
@@ -102,7 +104,7 @@ function WorkspaceLayout() {
         Restoring your session…
       </div>
     );
-  if (authError) return <Notice error>{authError}</Notice>;
+  if (authError) return <><Notice error>{authError}</Notice>{runtimeSelected()&&<ActionLink to="/local">Reconnect selected runtime</ActionLink>}</>;
   if (!session) return <Navigate to="/signin" replace />;
   if (fetching)
     return (
@@ -143,10 +145,11 @@ function WorkspaceLayout() {
     ["settings", "Settings", Settings],
   ] as const;
   async function signOut() {
+    const runtime=runtimeSelected();
     const { error } = await db().auth.signOut();
-    if (personalStorageRequired) await accountDb().auth.signOut();
+    if (personalStorageRequired&&!runtime) await accountDb().auth.signOut();
     if (error) setError(error.message);
-    else navigate("/signin");
+    else navigate(runtime?'/local':"/signin");
   }
   return (
     <WorkspaceContext.Provider value={{ workspace, reload }}>
@@ -181,12 +184,13 @@ function WorkspaceLayout() {
               </NavLink>
             ))}
           </nav>
-          {selfHosted && (
+          {(selfHosted||runtimeSelected()) && (
             <NavLink to="/app/files" onClick={() => setOpen(false)}>
               Project files
             </NavLink>
           )}
           <div className="sidebar-bottom">
+            {runtimeSelected()&&<NavLink to="/app/storage">Storage and preferences</NavLink>}
             <NavLink to="/help"><BookOpen size={16} />Help and walkthrough</NavLink>
             {personalStorageRequired ? <NavLink to="/storage"><BookOpen size={16} />My database setup</NavLink> : null}
             <NavLink to="/docs">
@@ -209,7 +213,7 @@ function WorkspaceLayout() {
             </label>
             <div className="user-row">
               <span className="avatar">
-                {session.user.email?.[0].toUpperCase()}
+                {session.user.email?.[0]?.toUpperCase() || 'C'}
               </span>
               <div>
                 <strong>

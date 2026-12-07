@@ -6,21 +6,21 @@ import { randomUUID } from "node:crypto";
 import { LocalStorage } from "../../server/localStorage";
 import { DriveCache } from "../../server/driveCache";
 import { startLocalBridge } from "../../server/localBridge";
+// Product behavior intentionally changed: /local only pairs; assertions now use
+// the existing /app pages, retaining append/review/files/preferences/restart checks.
 for (const provider of ["local", "drive"] as const)
-  test(`${provider}: real browser pairs, appends, reviews, stores files/preferences and reconnects after runtime restart`, async ({
+  test(`${provider}: existing dashboard uses the selected runtime without hosted requests`, async ({
     page,
   }) => {
-    const dir = await mkdtemp(join(tmpdir(), "continuum-runtime-browser-")),
+    const dir = await mkdtemp(join(tmpdir(), "continuum-app-runtime-")),
       path = join(dir, "cache.sqlite"),
       owner = "a".repeat(64);
-    const cache =
-        provider === "drive" ? new DriveCache(path, "test-account") : null,
-      storage = cache?.local ?? new LocalStorage(path);
-    const project =
-      provider === "drive"
+    const cache = provider === "drive" ? new DriveCache(path, "fixture") : null,
+      storage = cache?.local ?? new LocalStorage(path),
+      project = cache
         ? randomUUID()
-        : storage.createProject("Browser fixture", owner);
-    if (cache) cache.attach(project, "Browser fixture", owner);
+        : storage.createProject("Dashboard QA", owner);
+    if (cache) cache.attach(project, "Dashboard QA", owner);
     const options = {
       path,
       project,
@@ -45,6 +45,14 @@ for (const provider of ["local", "drive"] as const)
         : {}),
     };
     let bridge = await startLocalBridge(options);
+    const hosted: string[] = [];
+    page.on("pageerror", (error) =>
+      console.log("Fixture browser error:", error.message),
+    );
+    page.on("request", (r) => {
+      if (new URL(r.url()).hostname.endsWith(".supabase.co"))
+        hosted.push(r.url());
+    });
     try {
       await page.goto("/local", { waitUntil: "domcontentloaded" });
       await page
@@ -58,102 +66,125 @@ for (const provider of ["local", "drive"] as const)
       await page
         .getByRole("button", { name: "Connect selected storage" })
         .click();
+      await expect(page).toHaveURL(/\/app$/);
       await expect(
-        page.getByRole("navigation", { name: "Runtime workspace" }),
+        page.getByRole("heading", { name: "Overview", exact: true }),
       ).toBeVisible();
-      const click = async (name: string) =>
-        page
-          .getByRole("navigation", { name: "Runtime workspace" })
-          .getByRole("button", { name, exact: true })
-          .click();
-      await click("Conversations");
       const conversation = {
-        title: "Stable browser conversation",
+        title: "Stable dashboard conversation",
         platform: "chatgpt",
-        metadata: { source_url: "https://chatgpt.com/c/fixture" },
-        messages: [{ role: "user", content: "First message" }],
+        metadata: { source_url: "https://chatgpt.com/c/qa" },
+        messages: [{ role: "user", content: "First" }],
       };
-      await page
-        .getByLabel("Import normalized conversation JSON")
-        .fill(JSON.stringify(conversation));
-      await page
-        .getByRole("button", { name: "Import conversation", exact: true })
-        .click();
+      const go = async (path: string) => {
+        await page.goto("/app/" + path, { waitUntil: "domcontentloaded" });
+      };
+      for (const append of [false, true]) {
+        await go("conversations");
+        await page
+          .getByRole("button", { name: "Import conversation", exact: true })
+          .click();
+        if (append)
+          conversation.messages.push({
+            role: "assistant",
+            content: "Appended",
+          });
+        await page
+          .getByLabel("Conversation JSON")
+          .fill(JSON.stringify(conversation));
+        await page.getByRole("checkbox", { name: /I have permission/ }).check();
+        await page
+          .getByRole("button", { name: "Import and propose memories" })
+          .click();
+        await expect(
+          page.getByRole("heading", { name: conversation.title }),
+        ).toBeVisible();
+      }
       await expect(
-        page.getByText(/Saved (locally|to the selected storage)/),
-      ).toBeVisible();
-      conversation.messages.push({ role: "user", content: "Appended message" });
-      await page
-        .getByLabel("Import normalized conversation JSON")
-        .fill(JSON.stringify(conversation));
-      await page
-        .getByRole("button", { name: "Import conversation", exact: true })
-        .click();
-      await click("Conversations");
-      await expect(
-        page.getByRole("button", { name: "Stable browser conversation" }),
+        page.getByRole("heading", { name: conversation.title }),
       ).toHaveCount(1);
-      await page
-        .getByRole("button", { name: "Stable browser conversation" })
-        .click();
-      await expect(page.getByText(/Appended message/)).toBeVisible();
-      await click("Memories");
+      await page.getByRole("heading", { name: conversation.title }).click();
+      await expect(page.getByText("Appended", { exact: true })).toBeVisible();
+      await go("memories");
       await page
         .getByLabel("Propose a memory")
-        .fill("A durable approved preference");
+        .fill("Keep this durable decision");
       await page.getByRole("button", { name: "Save for review" }).click();
       await page
-        .getByRole("button", { name: "Review pending memories" })
+        .getByRole("button", {
+          name: "Keep this durable decision",
+          exact: true,
+        })
         .click();
-      await page.getByRole("button", { name: "Approve", exact: true }).click();
-      await click("Memories");
+      await page.getByRole("button", { name: "Save and approve" }).click();
+      await expect(page.getByRole("dialog")).not.toBeVisible();
+      await go("memories");
       await expect(
-        page.getByRole("button", { name: "A durable approved preference" }),
+        page.getByRole("button", {
+          name: "Keep this durable decision",
+          exact: true,
+        }),
       ).toBeVisible();
-      await click("Preferences");
+      await go("storage");
+      await expect(page.getByLabel("Preferences JSON")).toBeEnabled();
       await page.getByLabel("Preferences JSON").fill('{"language":"en"}');
       await page.getByRole("button", { name: "Save preferences" }).click();
-      await click("Files");
+      await expect(
+        page.getByText("Preferences saved.", { exact: true }),
+      ).toBeVisible();
+      await go("files");
+      await page.getByLabel("Project", { exact: true }).selectOption(project);
       await page
-        .getByLabel("Project file")
+        .getByLabel(/Document/)
         .setInputFiles({
           name: "notes.txt",
           mimeType: "text/plain",
           buffer: Buffer.from("Fixture file"),
         });
-      await page.getByRole("button", { name: "Save file" }).click();
-      await click("Files");
+      await page.getByRole("button", { name: "Import project file" }).click();
       await expect(
-        page.getByRole("button", { name: "notes.txt" }),
+        page.getByRole("heading", { name: "notes.txt" }),
       ).toBeVisible();
-      await page.getByRole('button',{name:'notes.txt',exact:true}).click();
-      const fileDownload=page.waitForEvent('download');
-      await page.getByRole('button',{name:'Download selected file'}).click();
-      expect((await fileDownload).suggestedFilename()).toBe('notes.txt');
-      await click("Storage");
-      const download = page.waitForEvent("download");
+      const file = page.waitForEvent("download");
+      await page.getByRole("button", { name: "Download file" }).click();
+      expect((await file).suggestedFilename()).toBe("notes.txt");
+      await go("projects");
+      await expect(
+        page
+          .getByRole("main")
+          .getByText("Dashboard QA", { exact: true })
+          .first(),
+      ).toBeVisible();
+      await go("activity");
+      await expect(
+        page.getByRole("heading", { name: "Activity", exact: true }),
+      ).toBeVisible();
+      await go("links");
+      await expect(
+        page.getByText(conversation.title, { exact: true }),
+      ).toBeVisible();
+      await go("storage");
+      const exported = page.waitForEvent("download");
       await page.getByRole("button", { name: "Export project backup" }).click();
-      expect((await download).suggestedFilename()).toContain(project);
+      expect((await exported).suggestedFilename()).toContain(project);
       const port = Number(new URL(bridge.url).port);
       await new Promise<void>((resolve) =>
         bridge.server.close(() => resolve()),
       );
       bridge = await startLocalBridge({ ...options, port });
-      await page.reload({ waitUntil: "domcontentloaded" });
+      await go("memories");
       await expect(
-        page.getByRole("navigation", { name: "Runtime workspace" }),
+        page.getByRole("button", {
+          name: "Keep this durable decision",
+          exact: true,
+        }),
       ).toBeVisible();
-      await click("Memories");
-      await expect(
-        page.getByRole("button", { name: "A durable approved preference" }),
-      ).toBeVisible();
-      await click("Storage");
+      expect(hosted).toEqual([]);
+      await go("storage");
       await page
         .getByRole("button", { name: "Disconnect this browser" })
         .click();
-      await expect(
-        page.getByRole("button", { name: "Connect selected storage" }),
-      ).toBeVisible();
+      await expect(page).toHaveURL(/\/local$/);
       expect(storage.exportProject(project).records.length).toBeGreaterThan(0);
     } finally {
       await new Promise<void>((resolve) =>
@@ -163,11 +194,13 @@ for (const provider of ["local", "drive"] as const)
       await rm(dir, { recursive: true, force: true });
     }
   });
-test('signed-out users can choose Local or Drive without Personal Supabase login',async({page})=>{
- await page.goto('/storage',{waitUntil:'domcontentloaded'});
- const choices=page.getByRole('region',{name:'Storage choices'});
- await expect(choices).toBeVisible();
- await page.getByText('Local Storage — Beginner',{exact:true}).click();
- await page.getByRole('link',{name:'Set up Local Storage'}).click();
- await expect(page.getByRole('heading',{name:'Your runtime workspace'})).toBeVisible();
+test("signed-out storage choices open pairing without a personal Supabase account", async ({
+  page,
+}) => {
+  await page.goto("/storage", { waitUntil: "domcontentloaded" });
+  await page.getByText("Local Storage — Beginner", { exact: true }).click();
+  await page.getByRole("link", { name: "Set up Local Storage" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Connect your storage" }),
+  ).toBeVisible();
 });

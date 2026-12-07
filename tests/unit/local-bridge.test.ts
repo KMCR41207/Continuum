@@ -15,6 +15,9 @@ it('pairs once and rejects wrong hosts origins auth arbitrary files and revoked 
  const paired=await post('/api/v1/pair',{code:b.pairCode});expect(paired.status).toBe(200);const {token}=await paired.json() as any;
  expect((await post('/api/v1/pair',{code:b.pairCode})).status).toBe(401);
  const auth={Authorization:`Bearer ${token}`};
+ expect((await post('/api/v1/agent/workspace_read',{table:'credentials'},auth)).status).toBe(400);
+ expect((await post('/api/v1/agent/workspace_read',{table:'projects',project_id:crypto.randomUUID()},auth)).status).toBe(400);
+ expect(await (await post('/api/v1/agent/workspace_read',{table:'projects'},auth)).json()).toEqual([expect.objectContaining({id:project})]);
  expect((await post('/api/v1/agent/export_project',{},auth)).status).toBe(400);
  expect((await post('/api/v1/agent/review_queue',{},auth)).status).toBe(400);
  expect(await (await post('/api/v1/agent/status',{},auth)).json()).toMatchObject({provider:'local',connected:true});

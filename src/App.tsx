@@ -31,6 +31,7 @@ const Memories     = lazy(() => import("./pages/app/Memories").then((m) => ({ de
 const Conversations = lazy(() => import("./pages/app/Conversations").then((m) => ({ default: m.Conversations })));
 const Projects     = lazy(() => import("./pages/app/Projects").then((m) => ({ default: m.Projects })));
 const LocalFiles   = lazy(() => import("./pages/app/LocalFiles").then((m) => ({ default: m.LocalFiles })));
+const RuntimeStorage = lazy(() => import('./pages/app/RuntimeStorage').then(m=>({default:m.RuntimeStorage})));
 const Connections  = lazy(() => import("./pages/app/Connections").then((m) => ({ default: m.Connections })));
 const ToolsSetupPage = lazy(() => import("./pages/app/ToolsSetup").then((m) => ({ default: m.ToolsSetupPage })));
 const Links = lazy(() => import("./pages/app/Links").then((m) => ({ default: m.Links })));
@@ -86,7 +87,8 @@ export function App() {
           <Route path="conversations/:id/handoffs" element={<ConversationHandoffsPage />} />
           <Route path="devices" element={<DevicesPage />} />
           <Route path="projects" element={<Projects />} />
-          {selfHosted && <Route path="files" element={<LocalFiles />} />}
+          <Route path="files" element={<LocalFiles />} />
+          <Route path="storage" element={<RuntimeStorage />} />
           <Route path="connections" element={<Connections />} />
           <Route path="tools" element={<ToolsSetupPage />} />
           <Route path="links" element={<Links />} />

@@ -3,6 +3,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { LocalStorage } from './localStorage.ts';
 import { localRecordOperations } from './localRecords.ts';
 import type {AgentCall} from './gateway.ts';
+import {runtimeView} from './runtimeViews.ts';
 
 const hash = (s:string) => createHash('sha256').update(s).digest();
 export function validateBridgeOrigin(input:string) {
@@ -51,7 +52,7 @@ export async function startLocalBridge(options:{path:string;project:string;owner
     send(200,{token,project_id:options.project,provider:options.provider??'local',permissions:{...options.permissions,review:options.permissions?.review===true}});return;
    }
    const operation=req.url?.match(/^\/api\/v1\/agent\/([a-z_]+)$/)?.[1];
-   if(!operation||!operations.has(operation)){send(404,{error:'Operation unavailable'});return;}
+   if(!operation||(!operations.has(operation)&&operation!=='workspace_read')){send(404,{error:'Operation unavailable'});return;}
    const token=req.headers.authorization?.match(/^Bearer (ctm_[a-f0-9]{64})$/)?.[1];
    if(!token){send(401,{error:'Authentication required'});return;}
    const client=storage.database.prepare('SELECT origin,review,backup FROM bridge_clients WHERE hash=?').get(hash(token).toString('hex'));
@@ -59,6 +60,10 @@ export async function startLocalBridge(options:{path:string;project:string;owner
    const args=await readBody(req,15000000);
    if(args.project_id!=null&&args.project_id!==options.project)throw Error('Project access denied');
    args.project_id=options.project;
+   if(operation==='workspace_read'){
+    await (options.call?options.call(token):storage.call(token))('get_project_state',{project_id:options.project});
+    send(200,runtimeView(storage,options.project,String(args.table),Boolean(client.review)));return;
+   }
    if(operation==='export_project'){
     await storage.call(token)('get_project_state',{project_id:options.project});
     if(!client.backup)throw Error('Backup was not approved for this client');

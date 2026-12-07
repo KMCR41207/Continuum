@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { selfHosted, localBackend } from "./localBackend";
 import { personalStorageClient } from "./personalStorage";
+import {runtimeSelected,runtimeBackend} from './runtimeBackend';
 export const personalStorageRequired =
   !selfHosted && import.meta.env.VITE_PERSONAL_STORAGE === "true";
 const url = import.meta.env.VITE_SUPABASE_URL;
@@ -19,6 +20,7 @@ export const supabase = selfHosted
       })
     : null;
 export function db() {
+  if(runtimeSelected())return runtimeBackend;
   const personal = personalStorageClient();
   if (personal) return personal;
   if (personalStorageRequired)

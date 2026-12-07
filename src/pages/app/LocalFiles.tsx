@@ -5,6 +5,8 @@ import { useRecords } from "../../lib/useRecords";
 import { localApiUrl, localRequest } from "../../lib/localBackend";
 import { Notice } from "../../components/ui";
 import type { Project } from "../../lib/types";
+import {runtimeSelected} from '../../lib/runtimeBackend';
+import {readRuntimePair,runtimeRequest} from '../../lib/runtimeStorage';
 export function LocalFiles() {
   const { workspace } = useWorkspace();
   const projects = useRecords<Project>("projects");
@@ -17,7 +19,7 @@ export function LocalFiles() {
   const reload = async () => {
     try {
       setFiles(
-        await localRequest(`/api/v1/files?workspace_id=${workspace.id}`),
+        runtimeSelected()?await runtimeRequest(readRuntimePair()!,'list_project_files'):await localRequest(`/api/v1/files?workspace_id=${workspace.id}`),
       );
     } catch (e) {
       setError(String(e));
@@ -50,6 +52,13 @@ export function LocalFiles() {
           const body = new FormData(event.currentTarget);
           body.set("workspace_id", workspace.id);
           try {
+            if(runtimeSelected()){
+              const pair=readRuntimePair()!,file=body.get('file') as File;
+              if(body.get('project_id')!==pair.project_id)throw Error('Select the paired project');
+              if(!file||file.size>10*1024*1024)throw Error('Choose a file up to 10 MiB');
+              const bytes=new Uint8Array(await file.arrayBuffer());let binary='';for(let i=0;i<bytes.length;i+=32768)binary+=String.fromCharCode(...bytes.subarray(i,i+32768));
+              await runtimeRequest(pair,'save_project_file',{name:file.name,base64:btoa(binary)});await reload();setNotice('File saved to the selected provider.');return;
+            }
             const { data } = await db().auth.getSession();
             const response = await fetch(localApiUrl + "/api/v1/files/upload", {
               method: "POST",
@@ -71,9 +80,8 @@ export function LocalFiles() {
           }
         }}
       >
-        <label>
-          Project
-          <select name="project_id" required>
+        <label htmlFor="file-project">Project</label>
+          <select id="file-project" name="project_id" required>
             <option value="">Select a project</option>
             {projects.data.map((p) => (
               <option key={p.id} value={p.id}>
@@ -81,7 +89,6 @@ export function LocalFiles() {
               </option>
             ))}
           </select>
-        </label>
         <label>
           Document (maximum 10 MB)
           <input
@@ -100,6 +107,7 @@ export function LocalFiles() {
         <section className="app-section" key={file.id}>
           <h2>{file.name}</h2>
           <p>{file.size.toLocaleString()} bytes</p>
+          {runtimeSelected()&&<button className="button secondary" onClick={async()=>{try{const saved=await runtimeRequest(readRuntimePair()!,'get_project_file',{id:file.id});const bytes=Uint8Array.from(atob(saved.base64),(c:string)=>c.charCodeAt(0)),url=URL.createObjectURL(new Blob([bytes])),a=document.createElement('a');a.href=url;a.download=saved.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){setError(String(e));}}}>Download file</button>}
           <button
             className="button secondary"
             onClick={async () => {
@@ -108,6 +116,7 @@ export function LocalFiles() {
               )
                 return;
               try {
+                if(runtimeSelected()){await runtimeRequest(readRuntimePair()!,'delete_record',{id:file.id});await reload();return;}
                 await localRequest(
                   `/api/v1/files/${file.id}`,
                   undefined,
