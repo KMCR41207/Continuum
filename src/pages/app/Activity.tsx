@@ -4,6 +4,7 @@ import { useWorkspace } from "../../components/AppLayout";
 import { useRpc } from "../../lib/product";
 import { Notice } from "../../components/ui";
 import { selfHosted } from "../../lib/localBackend";
+import {runtimeSelected} from '../../lib/runtimeBackend';
 
 type ActivitySummary = {
   daily: { date: string; count: number }[];
@@ -109,7 +110,7 @@ export function ActivityPage() {
         <div>
           <span className="eyebrow">WORKSPACE INTELLIGENCE</span>
           <h1>Activity</h1>
-          <p>Memory retrievals and captures across all agents over time.</p>
+          <p>{runtimeSelected()?'Persisted project checkpoints over time. Per-request lookup and capture analytics are not collected by this runtime.':'Memory retrievals and captures across all agents over time.'}</p>
         </div>
       </div>
 

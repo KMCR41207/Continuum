@@ -6,6 +6,7 @@ import { AppLayout } from "./components/AppLayout";
 import { StorageSetupPage } from "./components/PersonalStorageGate";
 import { StorageAccountGate } from "./components/PersonalStorageGate";
 import { personalStorageRequired } from "./lib/supabase";
+import {runtimeSelected} from './lib/runtimeBackend';
 import { Home } from "./pages/Home";
 import { selfHosted } from "./lib/localBackend";
 import { PageLoading } from "./components/ui";
@@ -87,14 +88,14 @@ export function App() {
           <Route path="conversations/:id/handoffs" element={<ConversationHandoffsPage />} />
           <Route path="devices" element={<DevicesPage />} />
           <Route path="projects" element={<Projects />} />
-          <Route path="files" element={<LocalFiles />} />
+          {(selfHosted||runtimeSelected())&&<Route path="files" element={<LocalFiles />} />}
           <Route path="storage" element={<RuntimeStorage />} />
           <Route path="connections" element={<Connections />} />
           <Route path="tools" element={<ToolsSetupPage />} />
           <Route path="links" element={<Links />} />
           <Route path="agents" element={<Connections />} />
           <Route path="activity" element={<ActivityPage />} />
-          <Route path="settings" element={<SettingsPage />} />
+          <Route path="settings" element={runtimeSelected()?<RuntimeStorage/>:<SettingsPage />} />
           <Route path="onboarding" element={<OnboardingPage />} />
           <Route path="usage" element={<UsagePage />} />
           <Route path="billing" element={<BillingPage />} />

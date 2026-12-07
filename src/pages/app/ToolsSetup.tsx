@@ -12,6 +12,8 @@ import {
 import { Link, useSearchParams } from "react-router-dom";
 import { personalStorageRequired } from "../../lib/supabase";
 import {SetupVideo} from '../../components/SetupVideo';
+import {runtimeSelected} from '../../lib/runtimeBackend';
+import {readRuntimePair} from '../../lib/runtimeStorage';
 
 type ToolId = "extension" | "mcp" | "connectors";
 
@@ -209,6 +211,11 @@ export function ToolsSetupPage() {
 
   function selectGuide(id: ToolId) {
     setParams({ tool: id }, { replace: true });
+  }
+
+  if(runtimeSelected()){
+    const pair=readRuntimePair();
+    return <><div className="page-header"><div><h1>Tools setup</h1><p>Connect tools to the selected {pair?.provider} project.</p></div></div><section className="app-section"><h2>Runtime CLI and IDE setup</h2><p>Use a matching v0.4 source runtime. Published npm 0.3.0 and the older download ZIPs do not include these Local/Drive features. No hosted login or Personal Supabase key is required.</p><label htmlFor="runtime-ide">IDE</label><select id="runtime-ide" value={client} onChange={e=>setClient(e.target.value)}>{['codex','cursor','claude','kiro'].map(name=><option key={name}>{name}</option>)}</select><pre><code>{`continuum sync bind ${pair?.project_id}\n${client==='kiro'?'# Register continuum mcp serve manually in Kiro':`continuum mcp on --agents ${client}`}\ncontinuum setup-ide --approve${client==='kiro'?'':` --hooks ${client}`}\ncontinuum diagnose`}</code></pre><p>Restart and trust the IDE integration. Hooks require support from the installed client; explicit MCP calls remain the fallback. Actual automatic IDE acceptance is still pending.</p></section><section className="app-section"><h2>Browser extension pairing</h2><ol><li>Build/load the matching source extension. Firefox installation is temporary until signed.</li><li>Open extension Settings and copy its displayed extension origin.</li><li>Start <code>continuum {pair?.provider==='drive'?'drive':'storage'} bridge --project {pair?.project_id} --origin EXACT_EXTENSION_ORIGIN --capture --approve</code>.</li><li>Enter the runtime address and one-use code in extension Settings. Pair the selected provider.</li><li>Review captured data, destination and providers; explicitly opt in. Capture remains OFF before consent.</li><li>Capture an authorized conversation, then retrieve the same ID through MCP. Keep the runtime running.</li></ol><p>The existing setup videos demonstrate the older hosted flow, not verified Local/Drive setup.</p><Link to="/app/storage">View storage status</Link></section></>;
   }
 
   return (

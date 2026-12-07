@@ -7,6 +7,7 @@ import { db } from "../../lib/supabase";
 import { errorMessage, exportWorkspace, exportAccount } from "../../lib/api";
 import { useRpc, productApi, type Usage } from "../../lib/product";
 import { selfHosted, localRequest } from "../../lib/localBackend";
+import {runtimeSelected} from '../../lib/runtimeBackend';
 function Heading({
   title,
   children,
@@ -63,15 +64,15 @@ export function UsagePage() {
             </div>
             <section className="app-section">
               <p>
-                Stored message and memory text:{" "}
+                {runtimeSelected()?'Stored JSON record payloads: ':'Stored message and memory text: '}
                 {r.data.stored_text_bytes.toLocaleString()} UTF-8 bytes
-                (excludes database/index overhead and metadata).
+                {runtimeSelected()?' (includes record metadata; excludes database/index overhead).':' (excludes database/index overhead and metadata).'}
               </p>
-              <p>
+              {runtimeSelected()?<p>Per-request agent analytics are not collected by this runtime. Activity displays persisted project checkpoints.</p>:<p>
                 Agent RPC requests in the last 30 days: {r.data.requests_30d}.
                 This includes MCP calls and credential checks; it is not a
                 billable-usage claim.
-              </p>
+              </p>}
               <p>
                 Background jobs: {r.data.jobs}. Last successful queued import:{" "}
                 {r.data.last_successful_sync

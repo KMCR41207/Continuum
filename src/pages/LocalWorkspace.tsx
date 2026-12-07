@@ -39,7 +39,7 @@ export function LocalWorkspace() {
       rememberRuntimePair(paired, data.get("remember") === "on");
       navigate("/app");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Pairing failed");
+      setError(e instanceof TypeError?'Cannot reach the selected runtime. Keep it running and allow local-network access for this website in your browser, then retry. No other provider was selected.':e instanceof Error ? e.message : "Pairing failed");
     } finally {
       setBusy(false);
     }

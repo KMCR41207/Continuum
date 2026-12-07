@@ -18,6 +18,7 @@ export function runtimeView(
     created_at: null,
   };
   if (table === "projects") return [projectRow];
+  if(table==='runtime_metrics')return [{stored_text_bytes:Number(db.prepare("SELECT coalesce(sum(length(CAST(body AS BLOB))),0) AS bytes FROM records WHERE project_id=? AND deleted=0 AND (kind!='memory' OR ? OR json_extract(body,'$.status')='approved')").get(project,Number(review))!.bytes),connections:Number(db.prepare('SELECT count(*) AS n FROM credentials WHERE project_id=? AND revoked=0').get(project)!.n)}];
   const records = (kind: string) =>
     db
       .prepare(

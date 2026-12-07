@@ -9,6 +9,8 @@ import { errorMessage } from "../../lib/api";
 import { Notice, Modal, Empty } from "../../components/ui";
 import type { Project, Conversation } from "../../lib/types";
 import { RelationshipExplorer } from "../../components/RelationshipExplorer";
+import {runtimeSelected} from '../../lib/runtimeBackend';
+import {readRuntimePair} from '../../lib/runtimeStorage';
 
 export const providers = [
   "chatgpt",
@@ -94,7 +96,11 @@ const defaults: Permissions = {
 const date = (value: string | null) =>
   value ? new Date(value).toLocaleString() : "None yet";
 
-export function Connections() {
+export function Connections(){
+ if(!runtimeSelected())return <HostedConnections/>;
+ const pair=readRuntimePair();return <><div className="page-header"><div><h1>Connections</h1><p>Scoped access to the selected {pair?.provider} project.</p></div></div><section className="app-section"><h2>Paired browser permissions</h2><p>{Object.entries(pair?.permissions??{}).filter(([,enabled])=>enabled).map(([name])=>name).join(', ')||'No capabilities recorded'}</p><p>The browser credential is bound to this exact origin and project. It cannot approve its own additional permissions.</p><Link className="button secondary" to="/app/tools">Connect an IDE or extension</Link><Link className="button secondary" to="/app/storage">Connection status and revocation</Link><p>Hosted account credentials and conversation-history grants are not used here. Additional runtime credentials are approved through separate bridge pairing. Native per-agent credential editing is not available in this screen.</p></section></>;
+}
+function HostedConnections() {
   const { workspace } = useWorkspace();
   const records = useRecords<Connection>("agent_connections");
   const projects = useRecords<Project>("projects");

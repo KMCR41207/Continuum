@@ -21,6 +21,8 @@ for (const provider of ["local", "drive"] as const)
         ? randomUUID()
         : storage.createProject("Dashboard QA", owner);
     if (cache) cache.attach(project, "Dashboard QA", owner);
+    const session=randomUUID(),source=cache?async(op:string,args:any)=>cache.execute(owner,op,args):storage.call(owner);
+    await source('start_session',{project_id:project,session_id:session});await source('publish_progress',{project_id:project,session_id:session,base_revision:0,idempotency_key:randomUUID(),progress:{summary:'Persisted dashboard checkpoint'}});
     const options = {
       path,
       project,
@@ -160,10 +162,13 @@ for (const provider of ["local", "drive"] as const)
       await expect(
         page.getByRole("heading", { name: "Activity", exact: true }),
       ).toBeVisible();
+      await expect(page.getByText('Persisted dashboard checkpoint',{exact:true})).toBeVisible();
       await go("links");
       await expect(
         page.getByText(conversation.title, { exact: true }),
       ).toBeVisible();
+      await go('connections');await expect(page.getByRole('heading',{name:'Paired browser permissions'})).toBeVisible();
+      await go('tools');await expect(page.getByRole('heading',{name:'Runtime CLI and IDE setup'})).toBeVisible();await expect(page.getByText(/Use a matching v0.4 source runtime/)).toBeVisible();
       await go("storage");
       const exported = page.waitForEvent("download");
       await page.getByRole("button", { name: "Export project backup" }).click();
@@ -212,4 +217,19 @@ test('browser project erasure is separately granted, exactly confirmed and keeps
  try{await page.goto('/local',{waitUntil:'domcontentloaded'});await page.getByLabel('Runtime address').fill(bridge.url);await page.getByLabel('Pairing code',{exact:true}).fill(bridge.pairCode!);await page.getByRole('button',{name:'Connect selected storage'}).click();await expect(page).toHaveURL(/\/app$/);await page.getByRole('link',{name:'Storage and preferences'}).click();
  const erase=page.getByRole('button',{name:'Erase project data'});await expect(erase).toBeDisabled();await page.getByLabel('Type the project UUID to confirm erasure').fill(other);await expect(erase).toBeDisabled();await page.getByLabel('Type the project UUID to confirm erasure').fill(project);await erase.click();await expect(page.getByText(/Project erasure acknowledged/)).toBeVisible();expect(s.database.prepare('SELECT 1 FROM projects WHERE id=?').get(other)).toBeTruthy();expect(s.database.prepare('SELECT 1 FROM projects WHERE id=?').get(project)).toBeUndefined();
  }finally{await new Promise<void>(resolve=>bridge.server.close(()=>resolve()));s.close();await rm(dir,{recursive:true,force:true});}
+});
+test('a secure HTTPS-origin dashboard pairs with the explicitly approved loopback runtime',async({page})=>{
+ page.on('console',message=>{if(message.type()==='error')console.log('HTTPS fixture browser:',message.text());});
+ const dir=await mkdtemp(join(tmpdir(),'continuum-https-origin-')),path=join(dir,'db.sqlite'),s=new LocalStorage(path),owner='a'.repeat(64),project=s.createProject('Secure origin QA',owner),origin='https://continuum-staging.invalid';
+ const bridge=await startLocalBridge({path,project,ownerToken:owner,origin,port:0,permissions:{retrieval:true,writing:false,capture:false}});
+ try{
+  // Serve built local assets under an intercepted HTTPS origin. Loopback API
+  // requests remain real browser requests; no CORS/network permission is disabled.
+  await page.route(origin+'/**',async route=>{const url=new URL(route.request().url());await route.fulfill({response:await route.fetch({url:'http://127.0.0.1:5177'+url.pathname+url.search})});});
+  await page.goto(origin+'/local',{waitUntil:'domcontentloaded'});expect(await page.evaluate(()=>window.isSecureContext)).toBe(true);await page.getByLabel('Runtime address').fill(bridge.url);await page.getByLabel('Pairing code',{exact:true}).fill(bridge.pairCode!);await page.getByRole('button',{name:'Connect selected storage'}).click();await expect(page.getByRole('alert')).toContainText('allow local-network access');
+  // Model the user's explicit, origin-specific browser permission approval.
+  // This grants the supported permission; it does not disable browser security.
+  await page.context().grantPermissions(['local-network-access'],{origin});
+  await page.getByRole('button',{name:'Connect selected storage'}).click();await expect(page).toHaveURL(origin+'/app');await expect(page.getByRole('heading',{name:'Overview',exact:true})).toBeVisible();
+ }finally{await page.close();bridge.server.closeAllConnections();await new Promise<void>(resolve=>bridge.server.close(()=>resolve()));s.close();await rm(dir,{recursive:true,force:true});}
 });

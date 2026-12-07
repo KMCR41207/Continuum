@@ -25,6 +25,7 @@ it("dashboard projections expose only the bound project, approved memories unles
     expect(() => runtimeView(s, project, "credentials", true)).toThrow(
       /unavailable/,
     );
+    expect(runtimeView(s,project,'runtime_metrics',true)[0].stored_text_bytes).toBeGreaterThan(0);
   } finally {
     s.close();
     rmSync(dir, { recursive: true, force: true });

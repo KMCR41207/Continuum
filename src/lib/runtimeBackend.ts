@@ -192,10 +192,10 @@ async function rpc(name: string, args: Record<string, any> = {}) {
   if (name === "memory_platforms" || name === "memory_conflict_candidates")
     return [];
   if (name === "workspace_usage") {
-    const [memories, conversations, updates] = await Promise.all([
+    const [memories, conversations, metrics] = await Promise.all([
       rows("memories"),
       rows("conversations"),
-      rows("project_updates"),
+      rows("runtime_metrics"),
     ]);
     return {
       plan: current.provider,
@@ -205,11 +205,11 @@ async function rpc(name: string, args: Record<string, any> = {}) {
       pending: memories.filter((m) => m.status === "pending").length,
       conversations: conversations.length,
       projects: 1,
-      connections: 0,
+      connections: metrics[0].connections,
       verified_agents: 0,
-      requests_30d: updates.length,
+      requests_30d: null,
       jobs: 0,
-      stored_text_bytes: 0,
+      stored_text_bytes: metrics[0].stored_text_bytes,
       last_successful_sync: null,
     };
   }
@@ -217,6 +217,7 @@ async function rpc(name: string, args: Record<string, any> = {}) {
     const updates = await rows("project_updates"),
       counts: Record<string, number> = {};
     for (const u of updates) {
+      const days=Number(args.p_days??30);if(!Number.isInteger(days)||days<1||days>365)throw Error('Invalid activity range');if(Date.parse(u.created_at)<Date.now()-days*86400000)continue;
       const date = u.created_at.slice(0, 10);
       counts[date] = (counts[date] ?? 0) + 1;
     }
@@ -227,7 +228,7 @@ async function rpc(name: string, args: Record<string, any> = {}) {
       })),
       by_agent: [],
       recent_lookups: [],
-      total: updates.length,
+      total: Object.values(counts).reduce((sum,n)=>sum+n,0),
     };
   }
   if (name === "export_workspace") return call("export_project");
