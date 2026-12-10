@@ -14,7 +14,7 @@ export function validateBridgeOrigin(input:string) {
  return origin.origin === 'null' ? `${origin.protocol}//${origin.host}` : origin.origin;
 }
 /** One approved project and client origin per running bridge. No generic file/RPC routes. */
-export async function startLocalBridge(options:{path:string;project:string;ownerToken:string;origin:string;port?:number;permissions?:{retrieval:boolean;writing:boolean;capture:boolean;review?:boolean;backup?:boolean;erase?:boolean};provider?:'local'|'drive';call?:(token:string)=>AgentCall;review?:(id:string,status:'approved'|'rejected')=>Promise<unknown>;nativeBackup?:()=>unknown;erase?:(confirmation:string)=>Promise<unknown>}) {
+export async function startLocalBridge(options:{path:string;project:string;ownerToken:string;origin:string;port?:number;permissions?:{retrieval:boolean;writing:boolean;capture:boolean;review?:boolean;backup?:boolean;erase?:boolean;clearQueue?:boolean};provider?:'local'|'drive';call?:(token:string)=>AgentCall;review?:(id:string,status:'approved'|'rejected')=>Promise<unknown>;nativeBackup?:()=>unknown;erase?:(confirmation:string)=>Promise<unknown>;clearQueue?:()=>unknown}) {
  const origin=validateBridgeOrigin(options.origin), storage=new LocalStorage(options.path);
  try { await storage.call(options.ownerToken)('get_project_state',{project_id:options.project}); }
  catch(error){storage.close();throw error;}
@@ -22,6 +22,7 @@ export async function startLocalBridge(options:{path:string;project:string;owner
  if(!storage.database.prepare('PRAGMA table_info(bridge_clients)').all().some(column=>column.name==='review'))storage.database.exec('ALTER TABLE bridge_clients ADD COLUMN review INTEGER NOT NULL DEFAULT 0');
  if(!storage.database.prepare('PRAGMA table_info(bridge_clients)').all().some(column=>column.name==='backup'))storage.database.exec('ALTER TABLE bridge_clients ADD COLUMN backup INTEGER NOT NULL DEFAULT 0');
  if(!storage.database.prepare('PRAGMA table_info(bridge_clients)').all().some(column=>column.name==='erase'))storage.database.exec('ALTER TABLE bridge_clients ADD COLUMN erase INTEGER NOT NULL DEFAULT 0');
+ if(!storage.database.prepare('PRAGMA table_info(bridge_clients)').all().some(column=>column.name==='clear_queue'))storage.database.exec('ALTER TABLE bridge_clients ADD COLUMN clear_queue INTEGER NOT NULL DEFAULT 0');
  let pairCode:string|null=randomBytes(24).toString('base64url');
  const expires=Date.now()+300000;
  const operations=new Set([...localRecordOperations,'get_project_state','get_project_updates','start_session','publish_progress','end_session','status','test_connection','list_projects','disconnect','review_memory','review_queue','export_project']);
@@ -46,21 +47,28 @@ export async function startLocalBridge(options:{path:string;project:string;owner
    if(req.url==='/api/v1/pair'){
     const body=await readBody(req,1024);
     if(requestOrigin!==origin||!pairCode||Date.now()>expires||typeof body.code!=='string'||!timingSafeEqual(hash(body.code),hash(pairCode))){send(401,{error:'Pairing unavailable or expired'});return;}
+    const provider=options.provider??'local';
+    if(body.provider!==undefined&&body.provider!==provider){send(409,{error:'This runtime uses a different provider. Select the matching provider and reuse this code.'});return;}
     const token='ctm_'+randomBytes(32).toString('hex');
     storage.grant(options.project,token,options.permissions??{retrieval:true,writing:false,capture:true});
-    storage.database.prepare('INSERT INTO bridge_clients(hash,origin,review,backup,erase) VALUES(?,?,?,?,?)').run(hash(token).toString('hex'),origin,Number(options.permissions?.review===true),Number(options.permissions?.backup===true),Number(options.permissions?.erase===true));
+    storage.database.prepare('INSERT INTO bridge_clients(hash,origin,review,backup,erase,clear_queue) VALUES(?,?,?,?,?,?)').run(hash(token).toString('hex'),origin,Number(options.permissions?.review===true),Number(options.permissions?.backup===true),Number(options.permissions?.erase===true),Number(options.permissions?.clearQueue===true&&Boolean(options.clearQueue)));
     pairCode=null;
-    send(200,{token,project_id:options.project,provider:options.provider??'local',permissions:{...options.permissions,review:options.permissions?.review===true}});return;
+    send(200,{token,project_id:options.project,provider,permissions:{...options.permissions,review:options.permissions?.review===true,clearQueue:options.permissions?.clearQueue===true&&Boolean(options.clearQueue)}});return;
    }
    const operation=req.url?.match(/^\/api\/v1\/agent\/([a-z_]+)$/)?.[1];
-   if(!operation||(!operations.has(operation)&&!['workspace_read','export_native','erase_project'].includes(operation))){send(404,{error:'Operation unavailable'});return;}
+   if(!operation||(!operations.has(operation)&&!['workspace_read','export_native','erase_project','clear_drive_queue'].includes(operation))){send(404,{error:'Operation unavailable'});return;}
    const token=req.headers.authorization?.match(/^Bearer (ctm_[a-f0-9]{64})$/)?.[1];
    if(!token){send(401,{error:'Authentication required'});return;}
-   const client=storage.database.prepare('SELECT origin,review,backup,erase FROM bridge_clients WHERE hash=?').get(hash(token).toString('hex'));
+   const client=storage.database.prepare('SELECT origin,review,backup,erase,clear_queue FROM bridge_clients WHERE hash=?').get(hash(token).toString('hex'));
    if(!client||client.origin!==requestOrigin){send(403,{error:'Client not paired'});return;}
    const args=await readBody(req,15000000);
    if(args.project_id!=null&&args.project_id!==options.project)throw Error('Project access denied');
    args.project_id=options.project;
+   if(operation==='clear_drive_queue'){
+    await storage.call(token)('get_project_state',{project_id:options.project});
+    if(!client.clear_queue||!options.clearQueue||args.confirmation!==options.project)throw Error('Separate queue approval and exact project confirmation required');
+    send(200,await options.clearQueue());return;
+   }
    if(operation==='workspace_read'){
     await (options.call?options.call(token):storage.call(token))('get_project_state',{project_id:options.project});
     send(200,runtimeView(storage,options.project,String(args.table),Boolean(client.review)));return;

@@ -24,13 +24,25 @@ it('restores native Drive event backups with fresh credentials, approval, checkp
  a.execute(token,'save_project_file',{name:'backup.txt',base64:'aGk='});a.execute(token,'save_preferences',{preferences:{language:'en'}});
  a.execute(token,'start_session',{project_id:project,session_id:session});a.execute(token,'publish_progress',{project_id:project,session_id:session,base_revision:0,idempotency_key:randomUUID(),progress:{summary:'Before backup'}});
  const backup=a.exportBackup(project);expect(JSON.stringify(backup)).not.toContain(token);
- expect(restored.restoreBackup(backup,fresh)).toMatchObject({restored:true,credentials_restored:false,cloud_persisted:false});
+ expect(restored.restoreBackup(backup,fresh)).toMatchObject({restored:true,verified_local:true,credentials_restored:false,cloud_persisted:false});
  expect(restored.execute(fresh,'search_memory',{})).toEqual([expect.objectContaining({content:'Approved restore decision'})]);expect(restored.execute(fresh,'get_project_state',{project_id:project})).toMatchObject({revision:1});
  expect(()=>restored.execute(token,'get_project_state',{project_id:project})).toThrow();expect(()=>restored.restoreBackup(backup,'c'.repeat(64))).toThrow(/clean/);
  await restored.sync(remote);peer.attach(project,'Backup QA','c'.repeat(64));await peer.sync(remote);expect(peer.execute('c'.repeat(64),'search_conversations',{})).toHaveLength(1);
  peer.local.database.prepare("DELETE FROM drive_meta WHERE key='cursor'").run();await peer.sync(remote);expect(peer.execute('c'.repeat(64),'get_project_state',{project_id:project})).toMatchObject({revision:1});
  expect(()=>cache('different-account').s.restoreBackup(backup,fresh)).toThrow(/different Google/);
  const bad=structuredClone(backup);bad.events[0].project_id=randomUUID();expect(()=>cache().s.restoreBackup(bad,fresh)).toThrow(/Invalid backup/);
+});
+it('retains an upload with a missing or mismatched persistence acknowledgement for the same-ID retry',async()=>{
+ const s=cache().s,remote=cloud(),project=randomUUID(),token='a'.repeat(64);
+ s.attach(project,'Acknowledgement QA',token);
+ s.execute(token,'save_preferences',{preferences:{language:'en'}});
+ await expect(s.sync({...remote,upload:async()=>({persisted:true,file_id:'wrong-file'})})).rejects.toThrow(/did not acknowledge/);
+ expect(s.status().pending).toBe(1);
+ const before=s.local.database.prepare('SELECT file_id FROM drive_events WHERE project_id=?').get(project);
+ s.local.database.prepare('UPDATE drive_events SET next_attempt=0 WHERE project_id=?').run(project);
+ await s.sync(remote);
+ expect([...remote.files.keys()]).toEqual([before?.file_id]);
+ expect(s.status().pending).toBe(0);
 });
 it('rolls back all restored objects when an event is invalid, preserving an unrelated project',()=>{
  const a=cache().s,b=cache().s,p=randomUUID();a.attach(p,'Backup','a'.repeat(64));a.execute('a'.repeat(64),'save_preferences',{preferences:{language:'en'}});a.execute('a'.repeat(64),'save_project_file',{name:'broken.txt',base64:'aGk='});

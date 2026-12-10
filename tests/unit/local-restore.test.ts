@@ -9,6 +9,7 @@ import {bindStorage} from '../../server/storageBindings';
 import {restoreLocalBackup} from '../../server/localRestore';
 import {runCommand} from '../../server/cli';
 import {createGateway} from '../../server/gateway';
+import {DriveCache} from '../../server/driveCache';
 const dirs:string[]=[],stores:LocalStorage[]=[];
 afterEach(()=>{for(const store of stores.splice(0))store.close();for(const dir of dirs.splice(0))rmSync(dir,{recursive:true,force:true});});
 function setup(){const dir=mkdtempSync(join(tmpdir(),'continuum-restore-'));dirs.push(dir);const storage=new LocalStorage(join(dir,'db.sqlite'));stores.push(storage);return {dir,storage};}
@@ -64,4 +65,32 @@ it('rejects cross-project records and rolls back identity collisions without cha
  expect(()=>restoreLocalBackup(target,raw,'b'.repeat(64))).toThrow();
  expect(target.database.prepare('SELECT count(*) AS n FROM projects').get()!.n).toBe(1);
  expect(await target.call('c'.repeat(64))('get_preferences')).toMatchObject({});
+});
+it('migrates Drive backup content and checkpoint identities into an empty Local destination without changing the source',async()=>{
+ const dir=setup().dir,home=setup().dir;
+ const source=new DriveCache(join(dir,'drive.sqlite'),'disposable-account');
+ try{
+  const project_id=randomUUID(),token='ctm_'+'a'.repeat(64),session_id=randomUUID();
+  source.attach(project_id,'Drive migration',token);
+  const conversation=source.execute(token,'capture_conversation',{conversation:{title:'Portable conversation',platform:'chatgpt',messages:[{role:'user',content:'Original message'}]}}) as {id:string};
+  const memory=source.execute(token,'save_memory',{content:'Preserve review'}) as {id:string};
+  source.reviewMemory(token,project_id,memory.id,'approved');
+  source.execute(token,'start_session',{project_id,session_id});
+  source.execute(token,'publish_progress',{project_id,session_id,base_revision:0,idempotency_key:randomUUID(),progress:{summary:'Portable checkpoint'}});
+  const backup=source.exportBackup(project_id),path=join(dir,'drive-backup.json');
+  writeFileSync(path,JSON.stringify(backup));
+  const ctx={home,cwd:home,env:{},call:async()=>({})},args=['storage','import-drive-backup','--file',path];
+  await expect(runCommand(args,ctx)).rejects.toThrow(/approve/);
+  const malformed=structuredClone(backup);malformed.events[0].project_id=randomUUID();
+  writeFileSync(path,JSON.stringify(malformed));
+  await expect(runCommand([...args,'--approve'],ctx)).rejects.toThrow(/Invalid backup/);
+  writeFileSync(path,JSON.stringify(backup));
+  expect(await runCommand([...args,'--approve'],ctx)).toMatchObject({verified_local:true,source:'drive-backup',provider:'local',project_id,records:2,updates:1});
+  const gateway=createGateway({CONTINUUM_ROUTING_HOME:home});
+  expect(await gateway('get_conversation',{project_id,id:conversation.id})).toMatchObject({messages:[{content:'Original message'}]});
+  expect(await gateway('recall_memory',{project_id,id:memory.id})).toMatchObject({status:'approved',content:'Preserve review'});
+  expect(await gateway('get_project_state',{project_id})).toMatchObject({revision:1});
+  await expect(runCommand([...args,'--approve'],ctx)).rejects.toThrow(/existing canonical/);
+  expect(source.exportBackup(project_id)).toEqual(backup);
+ }finally{source.close();}
 });

@@ -24,9 +24,15 @@ export function inspectLocalBackup(raw:unknown){
  }
  return backup;
 }
+export function localBackupFingerprint(raw:unknown){
+ const backup=inspectLocalBackup(raw);
+ const records=[...backup.records].sort((a,b)=>a.id.localeCompare(b.id));
+ return createHash('sha256').update(JSON.stringify({...backup,records})).digest('hex');
+}
 /** Owner-approved restore only. Existing projects and old credentials are never overwritten. */
 export function restoreLocalBackup(storage:LocalStorage,raw:unknown,newToken:string){
  const backup=inspectLocalBackup(raw),db=storage.database,pid=backup.project.id;
+ const expected=localBackupFingerprint(backup);
  return storage.transaction(()=>{
   if(db.prepare('SELECT 1 FROM projects WHERE id=?').get(pid))throw Error('Project already exists; restore into a clean local runtime');
   db.prepare('INSERT INTO projects(id,name,revision) VALUES(?,?,?)').run(pid,backup.project.name,backup.project.revision);
@@ -41,6 +47,7 @@ export function restoreLocalBackup(storage:LocalStorage,raw:unknown,newToken:str
    db.prepare('INSERT INTO updates VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run(update.id,pid,historical,update.session_id,update.revision,update.base_revision,update.idempotency_key,update.payload,update.conflict,update.request_kind,update.end_status,update.created_at);
    if(update.end_status)db.prepare('UPDATE sessions SET status=? WHERE id=? AND credential=? AND project_id=?').run(update.end_status,update.session_id,historical,pid);
   }
-  return {restored:true,provider:'local',project_id:pid,records:backup.records.length,updates:backup.updates.length,credentials_restored:false};
+  if(localBackupFingerprint(storage.exportProject(pid))!==expected)throw Error('Restored records did not match the backup; no project was restored');
+  return {restored:true,verified_local:true,provider:'local',project_id:pid,records:backup.records.length,updates:backup.updates.length,credentials_restored:false};
  });
 }

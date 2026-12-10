@@ -13,6 +13,7 @@ export function RuntimeStorage() {
     [preferences, setPreferences] = useState("{}"),
     [ready, setReady] = useState(false),
     [confirmation,setConfirmation]=useState(''),
+    [queueConfirmation,setQueueConfirmation]=useState(''),
     [busy,setBusy]=useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
@@ -73,6 +74,30 @@ export function RuntimeStorage() {
           not expire. Local/cache content is plaintext unless the device
           supplies encryption.
         </p>
+        {status?.sync_status?.queue_notice && <Notice>{status.sync_status.queue_notice}</Notice>}
+        {pair.provider === "drive" && (
+          <div>
+            <h3>Clear offline transfers</h3>
+            <p>Discard pending uploads for this project. Saved records stay in the local cache and files already in Drive stay there.</p>
+            {pair.permissions?.clearQueue ? (
+              <>
+                <label>
+                  Type the project UUID to confirm clearing transfers
+                  <input value={queueConfirmation} onChange={(event) => setQueueConfirmation(event.target.value)} autoComplete="off" />
+                </label>
+                <button className="button secondary" disabled={busy || queueConfirmation !== pair.project_id} onClick={() => void run(async () => {
+                  const result = await call("clear_drive_queue", { confirmation: queueConfirmation });
+                  if (result.project_id !== pair.project_id || !Number.isSafeInteger(result.cleared)) throw Error("Queue clear was not acknowledged");
+                  setQueueConfirmation("");
+                  setStatus(null);
+                  setNotice(`Cleared ${result.cleared} pending transfer(s) for this project. Stored content remains.`);
+                })}>
+                  Clear Drive queue
+                </button>
+              </>
+            ) : <p>Start the Drive bridge with <code>--manage-queue --approve</code> and pair this browser again.</p>}
+          </div>
+        )}
       </section>
       <form
         className="app-section"
@@ -127,9 +152,9 @@ export function RuntimeStorage() {
           <code>
             continuum storage restore --file PRIVATE_BACKUP.json --approve
           </code>
-          . Provider migration remains unavailable.
+          .
         </p>
-        {pair.provider==='drive'&&<><button className="button secondary" disabled={!pair.permissions?.backup||busy} onClick={()=>void run(async()=>{const data=await call('export_native'),url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download=`continuum-drive-${pair.project_id}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);})}>Export native Drive backup</button><p>Native backups preserve this cache's immutable events, not a globally consistent cloud snapshot. Restore into a clean Drive project cache using <code>continuum drive restore --file PRIVATE_BACKUP.json --approve</code>. Destination discovery requires Google connectivity. Old credentials are not restored.</p></>}
+        {pair.provider==='drive'&&<><button className="button secondary" disabled={!pair.permissions?.backup||busy} onClick={()=>void run(async()=>{const data=await call('export_native'),url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download=`continuum-drive-${pair.project_id}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);})}>Export native Drive backup</button><p>Native backups preserve this cache's immutable events, not a globally consistent cloud snapshot. Restore into a clean Drive project cache using <code>continuum drive restore --file PRIVATE_BACKUP.json --approve</code>. Destination discovery requires Google connectivity. Old credentials are not restored.</p><p>To migrate the saved records and checkpoints to Local SQLite, use <code>continuum storage import-drive-backup --file PRIVATE_BACKUP.json --approve</code> in a clean destination. The Drive source stays in place.</p></>}
         <button
           className="button secondary"
           onClick={() =>

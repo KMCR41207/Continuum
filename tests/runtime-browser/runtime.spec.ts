@@ -36,10 +36,12 @@ for (const provider of ["local", "drive"] as const)
         capture: true,
         review: true,
         backup: true,
+        clearQueue: provider === "drive",
       },
       ...(cache
         ? {
             nativeBackup:async()=>cache.exportBackup(project),
+            clearQueue:()=>cache.clearQueue(project),
             call: (token: string) => async (op: string, args: any) =>
               cache.execute(token, op, args),
             review: async (id: string, status: "approved" | "rejected") =>
@@ -60,7 +62,7 @@ for (const provider of ["local", "drive"] as const)
       await page.goto("/local", { waitUntil: "domcontentloaded" });
       await page
         .getByLabel("Storage provider", { exact: true })
-        .selectOption(provider);
+        .selectOption(provider === "drive" ? "local" : provider);
       await page.getByLabel("Runtime address").fill(bridge.url);
       await page
         .getByLabel("Pairing code", { exact: true })
@@ -69,6 +71,11 @@ for (const provider of ["local", "drive"] as const)
       await page
         .getByRole("button", { name: "Connect selected storage" })
         .click();
+      if (provider === "drive") {
+        await expect(page.getByText(/Change the selection and try the same code/)).toBeVisible();
+        await page.getByLabel("Storage provider", { exact: true }).selectOption("drive");
+        await page.getByRole("button", { name: "Connect selected storage" }).click();
+      }
       await expect(page).toHaveURL(/\/app$/);
       await expect(
         page.getByRole("heading", { name: "Overview", exact: true }),
@@ -188,6 +195,15 @@ for (const provider of ["local", "drive"] as const)
       ).toBeVisible();
       expect(hosted).toEqual([]);
       await go("storage");
+      if (cache) {
+        const clear = page.getByRole("button", { name: "Clear Drive queue" });
+        await expect(clear).toBeDisabled();
+        await page.getByLabel("Type the project UUID to confirm clearing transfers").fill(project);
+        await clear.click();
+        await expect(page.getByText(/Cleared [1-9]\d* pending transfer/)).toBeVisible();
+        expect(cache.status().pending).toBe(0);
+        expect(storage.exportProject(project).records.length).toBeGreaterThan(0);
+      }
       await page
         .getByRole("button", { name: "Disconnect this browser" })
         .click();

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { Brand, Notice } from "../components/ui";
 import {
+  readRuntimePair,
   runtimeEndpoint,
   runtimeRequest,
   rememberRuntimePair,
@@ -11,7 +12,11 @@ import {
 export function LocalWorkspace() {
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
+    [provider, setProvider] = useState(() =>
+      new URLSearchParams(window.location.search).get("provider") === "drive" ? "drive" : "local",
+    ),
     navigate = useNavigate();
+  const existingPair = readRuntimePair();
   async function connect(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -24,7 +29,7 @@ export function LocalWorkspace() {
         method: "POST",
         redirect: "error",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: String(data.get("code")) }),
+        body: JSON.stringify({ code: String(data.get("code")).trim(), provider }),
         signal: AbortSignal.timeout(10000),
       });
       const value = await response.json();
@@ -33,7 +38,9 @@ export function LocalWorkspace() {
         value.provider !== provider ||
         !/^ctm_[a-f0-9]{64}$/.test(value.token)
       )
-        throw Error("Pairing failed or the selected provider does not match");
+        throw Error(response.status === 409
+          ? "This runtime uses a different provider. Change the selection and try the same code."
+          : "Pairing failed or the selected provider does not match");
       const paired: RuntimePair = { ...value, endpoint };
       await runtimeRequest(paired, "status");
       rememberRuntimePair(paired, data.get("remember") === "on");
@@ -53,27 +60,24 @@ export function LocalWorkspace() {
         runtime running.
       </p>
       {error && <Notice error>{error}</Notice>}
-      <pre>
-        <code>{`continuum storage bridge --project PROJECT_UUID --origin ${location.origin} --capture --write --review --backup --approve\ncontinuum drive bridge --project PROJECT_UUID --origin ${location.origin} --capture --write --review --backup --approve`}</code>
-      </pre>
-      <p>
-        Use your canonical provider's command. Drive requires prior Google
-        authorization. Each optional flag approves a separate capability.
-      </p>
+      {existingPair && <p><Link to="/app/storage">Open paired {existingPair.provider === "drive" ? "Google Drive" : "Local SQLite"} storage</Link></p>}
       <form onSubmit={connect}>
         <label htmlFor="runtime-provider">Storage provider</label>
         <select
           id="runtime-provider"
           name="provider"
-          defaultValue={
-            new URLSearchParams(location.search).get("provider") === "drive"
-              ? "drive"
-              : "local"
-          }
+          value={provider}
+          onChange={(event) => { setProvider(event.target.value); setError(""); }}
         >
           <option value="local">Local SQLite</option>
           <option value="drive">Google Drive</option>
         </select>
+        {provider === "drive" && <p>Connect the existing Continuum Desktop client first with <code>continuum drive connect --client-file PRIVATE_JSON</code>.</p>}
+        <p>Run this command for a project already bound to the selected provider.</p>
+        <pre>
+          <code>{`continuum ${provider === "drive" ? "drive" : "storage"} bridge --project PROJECT_UUID --origin ${window.location.origin} --approve`}</code>
+        </pre>
+        <p>The command pairs a reader. Add <code>--capture</code>, <code>--write</code>, <code>--review</code>, or <code>--backup</code> to approve those actions separately.</p>
         <label>
           Runtime address
           <input

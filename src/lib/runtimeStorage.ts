@@ -10,6 +10,7 @@ export type RuntimePair = {
     review?: boolean;
     backup?: boolean;
     erase?: boolean;
+    clearQueue?: boolean;
   };
 };
 export function runtimeEndpoint(value: string) {

@@ -26,7 +26,8 @@ export class DriveCache{
   this.local=new LocalStorage(path);const db=this.local.database;
   db.exec(`CREATE TABLE IF NOT EXISTS drive_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS drive_events(event_id TEXT PRIMARY KEY,project_id TEXT NOT NULL,actor_id TEXT NOT NULL,lamport INTEGER NOT NULL,envelope TEXT NOT NULL,source_key TEXT UNIQUE,pending INTEGER NOT NULL,file_id TEXT,next_attempt INTEGER NOT NULL DEFAULT 0,attempts INTEGER NOT NULL DEFAULT 0,cache_revision INTEGER);
-   CREATE TABLE IF NOT EXISTS drive_record_variants(record_id TEXT NOT NULL,event_id TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(record_id,event_id));`);
+   CREATE TABLE IF NOT EXISTS drive_record_variants(record_id TEXT NOT NULL,event_id TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(record_id,event_id));
+   CREATE TABLE IF NOT EXISTS drive_sync_lease(id INTEGER PRIMARY KEY,owner TEXT NOT NULL,expires INTEGER NOT NULL);`);
   if(!db.prepare('PRAGMA table_info(drive_events)').all().some(c=>c.name==='queued_at'))db.exec('ALTER TABLE drive_events ADD COLUMN queued_at TEXT');
   const identity=db.prepare("SELECT value FROM drive_meta WHERE key='account'").get();
   if(identity&&identity.value!==account){this.local.close();throw Error('Drive account cache mismatch');}
@@ -86,9 +87,17 @@ export class DriveCache{
   return {pending:Number(db.prepare('SELECT count(*) AS n FROM drive_events WHERE pending=1').get()!.n),discarded:Number(db.prepare('SELECT count(*) AS n FROM drive_events WHERE pending=2').get()!.n),queue_notice:db.prepare("SELECT value FROM drive_meta WHERE key='queue_notice'").get()?.value??null,last_sync:db.prepare("SELECT value FROM drive_meta WHERE key='last_sync'").get()?.value??null,remote_deletions_detected:Boolean(db.prepare("SELECT 1 FROM drive_meta WHERE key='removed_remote_file'").get()),conflicts:db.prepare('SELECT DISTINCT record_id FROM drive_record_variants').all().filter(x=>this.recordHeads(String(x.record_id)).length>1).length};
  }
  clearQueue(project?:string){
-  this.local.database.prepare(`UPDATE drive_events SET pending=2 WHERE pending=1${project?' AND project_id=?':''}`).run(...(project?[project]:[]));
-  this.local.database.prepare("INSERT OR REPLACE INTO drive_meta VALUES('queue_notice',?)").run('Offline transfer queue cleared. Stored local and Drive content remains.');
-  return this.status();
+  if(project)z.uuid().parse(project);
+  const db=this.local.database;
+  const cleared=this.local.transaction(()=>{
+   if(db.prepare('SELECT 1 FROM drive_sync_lease WHERE expires>=?').get(Date.now()))throw Error('Drive synchronization is in progress. Retry after it finishes.');
+   const result=db.prepare(`UPDATE drive_events SET pending=2 WHERE pending=1${project?' AND project_id=?':''}`).run(...(project?[project]:[]));
+   db.prepare("INSERT OR REPLACE INTO drive_meta VALUES('queue_notice',?)").run('Offline transfer queue cleared. Stored local and Drive content remains.');
+   return Number(result.changes);
+  });
+  if(!project)return {...this.status(),cleared};
+  const pending=Number(db.prepare('SELECT count(*) AS n FROM drive_events WHERE project_id=? AND pending=1').get(project)!.n);
+  return {project_id:project,cleared,pending};
  }
  exportBackup(project:string){
   z.uuid().parse(project);const row=this.local.database.prepare('SELECT name FROM projects WHERE id=?').get(project);if(!row)throw Error('Project unavailable');
@@ -101,13 +110,17 @@ export class DriveCache{
   return this.local.transaction(()=>{
    const db=this.local.database,pid=backup.project.id;if(db.prepare('SELECT 1 FROM projects WHERE id=?').get(pid))throw Error('Restore requires a clean project cache; existing data was preserved');
    db.prepare('INSERT INTO projects(id,name) VALUES(?,?)').run(pid,backup.project.name);
-   for(const event of [...backup.events].sort((a,b)=>a.lamport-b.lamport||a.actor_id.localeCompare(b.actor_id)||a.event_id.localeCompare(b.event_id)))this.apply(event,'',false);
+   const ordered=[...backup.events].sort((a,b)=>a.lamport-b.lamport||a.actor_id.localeCompare(b.actor_id)||a.event_id.localeCompare(b.event_id));
+   for(const event of ordered)this.apply(event,'',false);
+   const restoredEvents=this.exportBackup(pid).events;
+   const expected=new Map(ordered.map(event=>[event.event_id,JSON.stringify(event)]));
+   if(restoredEvents.length!==expected.size||restoredEvents.some(event=>JSON.stringify(event)!==expected.get(event.event_id)))throw Error('Drive backup verification failed; no project was restored');
    // Reuse the exact immutable event identities. Other replicas deduplicate them.
    // Explicit restoration starts a new seven-day upload window, without changing
    // immutable historical timestamps or silently reviving expired ordinary queues.
    db.prepare('UPDATE drive_events SET pending=1,file_id=NULL,next_attempt=0,attempts=0,queued_at=? WHERE project_id=?').run(new Date().toISOString(),pid);
    this.local.grant(pid,token);
-   return {restored:true,provider:'drive',project_id:pid,events:backup.events.length,credentials_restored:false,cloud_persisted:false,revision_scope:'local-cache',sync_status:this.status()};
+   return {restored:true,verified_local:true,provider:'drive',project_id:pid,events:backup.events.length,credentials_restored:false,cloud_persisted:false,revision_scope:'local-cache',sync_status:this.status()};
   });
  }
  private apply(raw:unknown,fileId:string,transactional=true){
@@ -169,7 +182,6 @@ export class DriveCache{
   this.status(); // Expire transmission eligibility before any network side effect.
   const db=this.local.database;
   // Claim a short lease across processes. No SQL transaction is held during network I/O.
-  db.exec('CREATE TABLE IF NOT EXISTS drive_sync_lease(id INTEGER PRIMARY KEY,owner TEXT NOT NULL,expires INTEGER NOT NULL)');
   const lease=randomUUID();
   this.local.transaction(()=>{db.prepare('DELETE FROM drive_sync_lease WHERE expires<?').run(Date.now());db.prepare('INSERT INTO drive_sync_lease VALUES(1,?,?)').run(lease,Date.now()+300000);});
   let leaseLost=false;
@@ -181,7 +193,8 @@ export class DriveCache{
    for(const row of pending){
     try{
      held();let id=String(row.file_id??'');if(!id){id=await transport.allocateId();held();db.prepare('UPDATE drive_events SET file_id=? WHERE event_id=?').run(id,String(row.event_id));}
-     await transport.upload(id,JSON.parse(String(row.envelope)));
+     const acknowledgement=await transport.upload(id,JSON.parse(String(row.envelope)));
+     if(acknowledgement?.persisted!==true||acknowledgement.file_id!==id)throw Error('Drive did not acknowledge this event; upload retained for retry');
      held();
      db.prepare('UPDATE drive_events SET pending=0,attempts=0 WHERE event_id=?').run(String(row.event_id));
     }catch(error){db.prepare('UPDATE drive_events SET attempts=attempts+1,next_attempt=? WHERE event_id=?').run(Date.now()+Math.min(300000,1000*2**Math.min(8,Number(row.attempts))),String(row.event_id));throw error;}
