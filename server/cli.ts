@@ -271,6 +271,9 @@ Usage: continuum <command> [options]   (add --json for machine-readable output)
                                Requires a token — run \`continuum login\` first
   mcp off [--agents …]         Remove Continuum from agent MCP config files
   mcp serve                    Run the MCP server on stdio (used by agents)
+  project-link create --project UUID --approve  Create a device-local project setup link
+  connect SETUP_URL --client CLIENT --permission read|read-write --approve  Authorize a local stdio connection
+  project-client list --project UUID  Check the last verified client read and publish
                                Requires CONTINUUM_TOKEN or \`continuum login\`
   --version                    Show runtime version (offline)
   configure-storage --url URL --key PUBLIC_KEY  Select personal Supabase storage
@@ -308,7 +311,7 @@ Token: CONTINUUM_TOKEN or ~/.continuum/token. API: CONTINUUM_API_URL or
 ~/.continuum/config.json (default http://127.0.0.1:3101).`;
 
 /** Commands that run without a stored token or device. */
-const LOCAL_COMMANDS = new Set(["--version", "drive", "storage", "configure-storage", "setup-ide", "sync", "help", "--help", "-h", "login", "logout", "mcp", "diagnose", "diagnostics"]);
+const LOCAL_COMMANDS = new Set(["--version", "drive", "storage", "configure-storage", "project-link", "project-client", "connect", "setup-ide", "sync", "help", "--help", "-h", "login", "logout", "mcp", "diagnose", "diagnostics"]);
 
 export async function runCommand(argv: string[], context: AgentCall | Partial<CliContext>): Promise<unknown> {
   const ctx = toContext(context);
@@ -316,6 +319,30 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
   const command = args.shift();
   const { call } = ctx;
   switch (command) {
+    case "project-link": {
+      const action = args.shift() ?? "";
+      const project = takeOption(args, "--project");
+      if (!project || !takeFlag(args, "--approve")) throw Error("Use project-link create|rotate|revoke --project UUID --approve");
+      const origin = takeOption(args, "--origin") ?? (await readLocalConfig(ctx.home)).app_url ?? "https://continuum-omega-gold.vercel.app";
+      return (await import("./localProjectConnections.ts")).manageLocalProjectLink(ctx.home, project, action, origin);
+    }
+    case "connect": {
+      const url = args.shift();
+      const client = takeOption(args, "--client");
+      const permission = takeOption(args, "--permission");
+      if (!url || !client || !permission || !takeFlag(args, "--approve"))
+        throw Error("Use connect SETUP_URL --client codex|cursor|claude-code|kiro --permission read|read-write --approve");
+      const result = (await import("./localProjectConnections.ts")).authorizeLocalProjectClient(ctx.home, url, client, permission);
+      return { ...result, transport: "stdio", mcp: { command: process.execPath, args: [CLI_PATH, "mcp", "serve", "--connection", result.connection_id] } };
+    }
+    case "project-client": {
+      const action = args.shift();
+      const project = takeOption(args, "--project");
+      const id = action === "revoke" ? args.shift() : undefined;
+      if (!project || (action !== "list" && (action !== "revoke" || !id || !takeFlag(args, "--approve"))))
+        throw Error("Use project-client list --project UUID or project-client revoke CONNECTION_ID --project UUID --approve");
+      return (await import("./localProjectConnections.ts")).manageLocalProjectClients(ctx.home, project, id);
+    }
     case 'drive': {
       const action=args.shift(),profile=takeOption(args,'--profile')||'default';
       if(!/^[a-zA-Z0-9_-]{1,100}$/.test(profile))throw Error('Invalid Drive profile');
@@ -530,18 +557,14 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
       }
       if (provider === 'local') {
         if (!approved) throw Error('Use --approve to select local storage; existing cloud data will not be copied');
-        const { LocalStorage, localStoragePath } = await import('./localStorage.ts');
-        const storage = new LocalStorage(localStoragePath(ctx.home));
-        const token = 'ctm_' + randomBytes(32).toString('hex');
-        try {
-          const project = storage.createProject(takeOption(args, '--name') || 'Local project', token);
-          const {bindStorage}=await import('./storageBindings.ts');
-          bindStorage(ctx.home,project,{provider:'local',token});
+        const project = await (await import('./localSetup.ts')).setupLocalProject(ctx.home, takeOption(args, '--name') || 'Local project');
+        if (!config.storage_provider && !config.api_url && !config.supabase_url && !await readToken(ctx.home, ctx.env)) {
+          const token = (await import('./storageBindings.ts')).readBinding(ctx.home, project)!.token;
           await writePrivate(statePaths(ctx.home).config, JSON.stringify({ storage_provider: 'local' }));
           await writePrivate(statePaths(ctx.home).token, token);
           await rm(statePaths(ctx.home).device, { force: true });
-          return { configured: true, provider: 'local', project_id: project, login_required: false, next: `continuum sync bind ${project}`, browser_bridge: true, note:'Start and approve storage bridge separately to pair a browser.' };
-        } finally { storage.close(); }
+        }
+        return { configured: true, storage_status: 'readback_verified', provider: 'local', project_id: project, login_required: false, next: `continuum sync bind ${project}`, browser_bridge: true, note:'Start and approve storage bridge separately to pair a browser.' };
       }
       if (provider !== 'supabase') throw Error('Provider unavailable; no storage selection changed');
       if (config.storage_provider && config.storage_provider!=='supabase' && !approved) throw Error('Use --approve to select Supabase; existing data will not be copied');
@@ -897,14 +920,20 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env,
     },
   });
   if (command === "mcp" && (sub === "serve" || sub === undefined)) {
-    if (!genv.CONTINUUM_TOKEN) {
+    const connectionRequested = args.includes("--connection");
+    const connection = takeOption(args, "--connection");
+    if (connectionRequested && !connection) throw Error("Provide a client connection ID");
+    if (!connection && !genv.CONTINUUM_TOKEN) {
       console.error("[continuum] Warning: No token found. Run `continuum login` first or set CONTINUUM_TOKEN. The MCP server will start but all calls will fail until a token is configured.");
     }
     const [{ createMemoryServer }, { StdioServerTransport }] = await Promise.all([
       import("./mcp.ts"), import("@modelcontextprotocol/server/stdio"),
     ]);
-    await heartbeat(ctx);
-    await createMemoryServer(createGateway(genv)).connect(new StdioServerTransport());
+    if (!connection) await heartbeat(ctx);
+    const target = connection
+      ? (await import("./localProjectConnections.ts")).localProjectClientGateway(home, connection)
+      : createGateway(genv);
+    await createMemoryServer(target).connect(new StdioServerTransport());
     return;
   }
   const dryRun = args.includes("--dry-run");

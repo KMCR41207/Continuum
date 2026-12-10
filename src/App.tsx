@@ -25,6 +25,7 @@ const AuthPage     = lazy(() => import("./pages/Auth").then((m) => ({ default: m
 const OAuthCallback = lazy(() => import("./pages/Auth").then((m) => ({ default: m.OAuthCallback })));
 const LocalAccess  = lazy(() => import("./pages/LocalAccess").then((m) => ({ default: m.LocalAccess })));
 const LocalWorkspace = lazy(() => import("./pages/LocalWorkspace").then(m => ({default:m.LocalWorkspace})));
+const ProjectConnection = lazy(() => import("./pages/ProjectConnection").then(m => ({default:m.ProjectConnection})));
 const InvitePage   = lazy(() => import("./pages/app/ProductPages").then((m) => ({ default: m.InvitePage })));
 
 const Overview     = lazy(() => import("./pages/app/Overview").then((m) => ({ default: m.Overview })));
@@ -80,6 +81,7 @@ export function App() {
         <Route path="auth/callback" element={<OAuthCallback />} />
         <Route path="storage" element={<StorageSetupPage />} />
         <Route path="local" element={<LocalWorkspace />} />
+        <Route path="connect/p/:descriptor" element={<ProjectConnection />} />
         <Route path="invite" element={personalStorageRequired ? <StorageAccountGate><InvitePage /></StorageAccountGate> : <InvitePage />} />
         <Route path="app" element={<AppLayout />}>
           <Route index element={<Overview />} />
