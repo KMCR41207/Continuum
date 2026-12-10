@@ -1,0 +1,19 @@
+# Continuum storage and MCP follow-up, 10 December 2026
+
+Work is on the v0.4 completion branch. This remains a source preview.
+
+- **Configured MCP:** Its loopback API was stopped. After starting the API, the checkout's project returned a project-scope denial and the authorized QA project returned revision 18. The authorized session ended with `persisted:true` at revision 19. A separate fresh Node stdio MCP process called `get_project_updates` after revision 18 and matched the exact checkpoint. This tests the existing credential and transport, not IDE lifecycle hooks. Keep the loopback API running for this configuration. Use a credential explicitly scoped to the intended project to access the checkout's binding.
+- **Pairing and queue:** The browser sends the selected provider before the runtime issues a credential. A provider mismatch preserves the valid one-use code. The Drive bridge flag `--manage-queue --approve` enables the separate queue-clear action. It requires the exact project ID, refuses concurrent synchronization, and preserves other projects and stored records.
+- **Restore and migration:** Local restore compares the logical backup with destination readback before commit. Native Drive restore verifies reconstructed event identities and payloads. Cloud transfer stays pending until the transport acknowledges the exact file. A wrong acknowledgement retains the same file ID for retry.
+
+To migrate a native Drive backup offline into a clean Local destination, export it from the authorized Drive profile and keep the file private:
+
+```powershell
+continuum storage import-drive-backup --file PRIVATE_DRIVE_BACKUP.json --approve
+```
+
+The source remains intact. Existing destination projects and bindings are refused. The Local destination receives records, tombstones, and checkpoints with fresh credentials. The native backup retains the Drive event history. Export from a synced source if the goal is a current snapshot. If the Local data commit succeeds but writing the binding fails, run `continuum storage recover-restore --project PROJECT_UUID --approve` on that destination. Recovery checks the restored data against the saved fingerprint before reusing or rotating the binding.
+
+Source commit `0475001`. All 32 targeted unit tests passed across six files, in groups of 9, 18 and 5. Both targeted Chromium dashboard cases reported pass, including wrong-provider recovery, Drive queue clearing and no hosted database requests. The Windows Playwright process stalled during preview teardown and was stopped after both cases reported pass. TypeScript and the fixture production build passed. These tests use disposable data and mock Drive transport. No live Google authorization or provider-based deletion was exercised.
+
+Remaining work includes cross-provider migrations in other directions, same-installation provider cutover, provider-native relay for Local and Drive, and the rest of dashboard parity. Live Google acceptance requires the existing Continuum Desktop OAuth JSON and consent, with a second account and device for isolation and replication checks. Real installed IDE hooks, Chrome/Firefox website capture and restart, and fresh-account onboarding across all three providers still require verification. Public v0.4 packaging follows feature completion. No hosted SQL, deployment or publication was performed.
