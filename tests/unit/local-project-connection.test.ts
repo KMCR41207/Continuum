@@ -61,13 +61,28 @@ it("uses a revocable setup link to scope fresh stdio clients, verify progress an
     const retry = await publisher.callTool({ name: "publish_progress", arguments: args });
     expect(retry.isError).not.toBe(true);
     expect(progressAck(retry)).toMatchObject({ persisted: true, revision: 1, duplicate: true, id: published.id });
+    const final = await publisher.callTool({ name: "end_session", arguments: {
+      ...args, idempotency_key: randomUUID(), base_revision: 1, status: "completed",
+      progress: { summary: "Local final checkpoint" },
+    } });
+    expect(final.isError).not.toBe(true);
+    const ended = progressAck(final);
+    expect(ended).toMatchObject({ persisted: true, revision: 2, conflict: false });
     await publisher.close();
 
     const consumer = await open(reader.mcp.args);
     expect((await consumer.callTool({ name: "start_session", arguments: { project_id: project, session_id: randomUUID() } })).isError).toBe(true);
     const state = await consumer.callTool({ name: "get_project_state", arguments: { project_id: project } });
     expect(state.isError).not.toBe(true);
-    expect(JSON.stringify(state.content)).toContain("Local connection readback");
+    expect(progressAck(state)).toMatchObject({ revision: 2, updates: [
+      { id: published.id, revision: 1, payload: { summary: "Local connection readback" } },
+      { id: ended.id, revision: 2, payload: { summary: "Local final checkpoint" } },
+    ] });
+    const incremental = await consumer.callTool({ name: "get_project_updates", arguments: {
+      project_id: project, after_revision: 1,
+    } });
+    expect(incremental.isError).not.toBe(true);
+    expect(progressAck(incremental)).toMatchObject({ next_revision: 2, updates: [{ id: ended.id, revision: 2 }] });
     expect(statuses()).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: writer.connection_id, state: "read_write_verified" }),
       expect.objectContaining({ id: reader.connection_id, state: "read_verified" }),
