@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import { Plus, Search } from "lucide-react";
 import { useRecords } from "../../lib/useRecords";
@@ -147,6 +147,7 @@ export function Conversations() {
       )}
       {selected && (
         <ConversationDetail
+          key={selected.id}
           conversation={selected}
           onClose={() => setParams({})}
           reload={records.reload}
@@ -292,6 +293,8 @@ export function Conversations() {
     </>
   );
 }
+const messagesPerPage = 30;
+
 function ConversationDetail({
   conversation: c,
   onClose,
@@ -317,16 +320,20 @@ function ConversationDetail({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [copyStatus, setCopyStatus] = useState("");
+  const [messagePage, setMessagePage] = useState(0);
+  const scrollBody = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(true);
   const [linked, setLinked] = useState<
     { memory_id: string; evidence: string }[]
   >([]);
   useEffect(() => {
+    let active = true;
     void db()
       .from("memory_sources")
       .select("memory_id,evidence")
       .eq("conversation_id", c.id)
       .then((r) => {
+        if (!active) return;
         if (r.error) setError(r.error.message);
         else setLinked(r.data);
       });
@@ -336,14 +343,34 @@ function ConversationDetail({
       .eq("conversation_id", c.id)
       .order("position")
       .then(({ data, error }) => {
+        if (!active) return;
         if (error) setError(error.message);
         else setMessages(data);
         setLoading(false);
       });
+    return () => { active = false; };
   }, [c.id]);
+  const firstMessage = messagePage * messagesPerPage;
+  const endMessage = Math.min(firstMessage + messagesPerPage, messages.length);
+  const lastPage = Math.max(0, Math.ceil(messages.length / messagesPerPage) - 1);
+  function showMessagePage(page: number) {
+    setMessagePage(page);
+    if (scrollBody.current) scrollBody.current.scrollTop = 0;
+  }
   return (
-    <Modal title={c.title} onClose={onClose}>
-      <div className="modal-body">
+    <Modal title={c.title} onClose={onClose} className="conversation-detail">
+      {lastPage > 0 && (
+        <nav className="conversation-detail-nav" aria-label="Conversation message pages">
+          <p role="status" className="small-text">Messages {firstMessage + 1} to {endMessage} of {messages.length}</p>
+          <div className="modal-actions">
+            <button type="button" className="button secondary" onClick={() => showMessagePage(0)} disabled={messagePage === 0}>First</button>
+            <button type="button" className="button secondary" onClick={() => showMessagePage(messagePage - 1)} disabled={messagePage === 0}>Previous</button>
+            <button type="button" className="button secondary" onClick={() => showMessagePage(messagePage + 1)} disabled={messagePage === lastPage}>Next</button>
+            <button type="button" className="button secondary" onClick={() => showMessagePage(lastPage)} disabled={messagePage === lastPage}>Latest</button>
+          </div>
+        </nav>
+      )}
+      <div ref={scrollBody} className="modal-body conversation-detail-body" role="region" aria-label="Conversation transcript" tabIndex={0}>
         <p className="small-text">
           {c.platform} · {new Date(c.created_at).toLocaleString()} ·{" "}
           <Link to={`/app/conversations/${c.id}/handoffs`}>Hand-off history</Link>
@@ -366,7 +393,7 @@ function ConversationDetail({
         {loading ? (
           <p role="status">Loading source messages…</p>
         ) : (
-          messages.map((m) => (
+          messages.slice(firstMessage, endMessage).map((m) => (
             <article className={`source-message ${m.role}`} key={m.id}>
               <span className="eyebrow">{m.role}</span>
               <p>{m.content}</p>
@@ -392,6 +419,7 @@ function ConversationDetail({
             </article>
           ))
         )}
+        {!loading && !error && !messages.length && <p>No messages are available in this conversation.</p>}
         <div className="modal-actions">
           {linked.length > 0 && (
             <section>

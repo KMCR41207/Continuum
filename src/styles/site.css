@@ -1406,6 +1406,43 @@ td small {
   color: var(--color-ink);
   box-shadow: 0 20px 80px #0003;
 }
+/* Keep transcript scrolling inside the dialog so its controls stay visible. */
+.conversation-detail[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(800px, calc(100% - 24px));
+  max-height: 90dvh;
+  overflow: hidden;
+}
+.conversation-detail > header,
+.conversation-detail-nav {
+  flex: none;
+}
+.conversation-detail > header h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.conversation-detail > header button {
+  flex: none;
+}
+.conversation-detail-nav {
+  padding: 10px clamp(14px, 3vw, 25px);
+  border-bottom: 1px solid var(--color-border);
+  display: flex;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+.conversation-detail-nav p {
+  margin: 0;
+}
+.conversation-detail-body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
 .modal::backdrop {
   background: #11182370;
   backdrop-filter: blur(2px);
