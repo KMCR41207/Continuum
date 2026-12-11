@@ -31,4 +31,4 @@ This deploy is **not** a completed public v0.4.0 storage release. Local remains 
 
 The connected Continuum `get_project_state` call still failed without persistence acknowledgement after the API became live. Only API route recognition and missing-token denial passed; authenticated MCP synchronization is not claimed. No real user login/signup or cross-agent publication was performed in this deployment verification.
 
-Earlier [storage implementation checkpoint](STORAGE-V0.4-PROGRESS-2026-12-06.md) statements that production was unchanged describe the pre-approval state and are superseded by this deployment report.
+See the [current status](../CONTINUUM-CURRENT-STATUS.md#release-status) for later release information.
