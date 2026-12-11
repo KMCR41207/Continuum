@@ -6,6 +6,8 @@ import { pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { expect, it } from "vitest";
+import { LocalStorage, localStoragePath } from "../../server/localStorage";
+import { readBinding } from "../../server/storageBindings";
 import { runCommand } from "../../server/cli";
 import { manageLocalProjectClients, manageLocalProjectLink } from "../../server/localProjectConnections";
 
@@ -17,6 +19,18 @@ it("uses a revocable setup link to scope fresh stdio clients, verify progress an
     const created = await runCommand(["configure-storage", "--provider", "local", "--approve"], context) as { project_id: string; storage_status: string };
     expect(created.storage_status).toBe("readback_verified");
     const project = created.project_id;
+    const owner = readBinding(home, project)!;
+    const database = new LocalStorage(localStoragePath(home));
+    let chatId: string;
+    try {
+      const chat = await database.call(owner.token)("capture_conversation", {
+        project_id: project,
+        conversation: { platform: "ChatGPT", title: "Project source", messages: [{ role: "user", content: "Project source text" }] },
+      }) as { id: string };
+      chatId = chat.id;
+    } finally {
+      database.close();
+    }
     const first = await manageLocalProjectLink(home, project, "create", "http://127.0.0.1:5177");
     expect(first.setup_url).toMatch(/\/connect\/p\/cprj_[a-f0-9]{48}$/);
     expect(first.setup_url).not.toContain(project);
@@ -44,6 +58,8 @@ it("uses a revocable setup link to scope fresh stdio clients, verify progress an
     expect(statuses()).toEqual(expect.arrayContaining([expect.objectContaining({ id: writer.connection_id, state: "awaiting_client_read" })]));
     const publisher = await open(writer.mcp.args);
     expect((await publisher.callTool({ name: "get_project_state", arguments: { project_id: randomUUID() } })).isError).toBe(true);
+    const note = await publisher.callTool({ name: "save_project_note", arguments: { project_id: project, content: "Project proposal" } });
+    expect(note.isError).not.toBe(true);
     const firstRead = await publisher.callTool({ name: "get_project_state", arguments: { project_id: project } });
     expect(firstRead.isError, JSON.stringify(firstRead.content)).not.toBe(true);
     const session_id = randomUUID(), idempotency_key = randomUUID();
@@ -68,10 +84,17 @@ it("uses a revocable setup link to scope fresh stdio clients, verify progress an
     expect(final.isError).not.toBe(true);
     const ended = progressAck(final);
     expect(ended).toMatchObject({ persisted: true, revision: 2, conflict: false });
+    expect((await publisher.callTool({ name: "capture_conversation", arguments: { project_id: project, conversation: { platform: "ChatGPT", title: "Unauthorized capture", messages: [{ role: "user", content: "Not authorized" }] } } })).isError).toBe(true);
     await publisher.close();
 
     const consumer = await open(reader.mcp.args);
     expect((await consumer.callTool({ name: "start_session", arguments: { project_id: project, session_id: randomUUID() } })).isError).toBe(true);
+    const chat = await consumer.callTool({ name: "get_conversation", arguments: { project_id: project, id: chatId } });
+    expect(chat.isError).not.toBe(true);
+    expect(progressAck(chat)).toMatchObject({ id: chatId, messages: [{ role: "user", content: "Project source text" }] });
+    const contextRead = await consumer.callTool({ name: "get_project_context", arguments: { project_id: project } });
+    expect(progressAck(contextRead)).toMatchObject({ memories: [], conversations: [{ id: chatId, platform: "ChatGPT" }] });
+    expect((await consumer.callTool({ name: "save_project_note", arguments: { project_id: project, content: "Unauthorized change" } })).isError).toBe(true);
     const state = await consumer.callTool({ name: "get_project_state", arguments: { project_id: project } });
     expect(state.isError).not.toBe(true);
     expect(progressAck(state)).toMatchObject({ revision: 2, updates: [

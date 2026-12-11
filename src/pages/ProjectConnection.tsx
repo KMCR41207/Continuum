@@ -36,7 +36,7 @@ export function ProjectConnection() {
           </label>
           <p>Use the matching Continuum source runtime. Run this command in the terminal on the originating device.</p>
           <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><code>{`continuum connect ${url.href} --client ${client} --permission ${permission} --approve`}</code></pre>
-          <p>Use the returned command and arguments in your client’s stdio MCP settings. In the client, request the latest project state. If you granted write access, verify an explicit persisted acknowledgement when publishing progress.</p>
+          <p>Use the returned command and arguments in your client’s stdio MCP settings. In the client, use get_project_context to read permitted records, search_conversations and get_conversation for full chats, and get_project_state for progress. If you granted write access, verify a persisted acknowledgement when publishing progress.</p>
         </>
       ) : <p>This web client requires an authorized remote connection. This Local SQLite setup link works with same-device stdio clients.</p>}
       <Link to="/docs#setup">Open setup guide</Link>

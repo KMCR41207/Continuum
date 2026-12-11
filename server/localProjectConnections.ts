@@ -94,7 +94,11 @@ export function authorizeLocalProjectClient(home: string, setupUrl: string, clie
 export function localProjectClientGateway(home: string, id: string): AgentCall {
   if (!connectionPattern.test(id)) throw Error("Invalid client connection ID");
   return async (operation, payload = {}) => {
-    const supported = ["get_project_state", "get_project_updates", "start_session", "publish_progress", "end_session", "status", "test_connection"];
+    const supported = [
+      "status", "test_connection", "get_project_state", "get_project_updates", "start_session", "publish_progress", "end_session",
+      "list_projects", "get_project_context", "search_conversations", "get_conversation",
+      "get_recent_context", "search_memory", "recall_memory", "save_project_note", "save_memory", "update_memory",
+    ];
     if (!supported.includes(operation)) throw Error("Operation unavailable for this project connection");
     const db = storage(home);
     try {
@@ -108,7 +112,7 @@ export function localProjectClientGateway(home: string, id: string): AgentCall {
         const token = clientToken(owner, id);
         const result = db.invoke(token, operation, { ...payload, project_id: project }, false);
         const time = new Date().toISOString();
-        if (operation === "get_project_state" || operation === "get_project_updates") {
+        if (["get_project_state", "get_project_updates", "get_project_context", "get_conversation", "recall_memory"].includes(operation)) {
           db.database.prepare("UPDATE local_project_clients SET last_read=? WHERE id=?").run(time, id);
         }
         if ((operation === "publish_progress" || operation === "end_session") && (result as { persisted?: boolean }).persisted === true) {
