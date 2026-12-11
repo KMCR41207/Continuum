@@ -233,3 +233,201 @@ test("public profile signs out of the account before a personal database is conn
   );
   expect(errors).toEqual([]);
 });
+
+test("uses the current account and saved storage to approve terminal access", async ({ page, context }) => {
+  await fixture(page);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const token = "ctm_" + "a".repeat(64);
+  const origin = "https://personal-test.supabase.co";
+  const key = "sb_publishable_personal_test";
+  let approvals = 0;
+  await page.addInitScript(({ owner, personal, origin, key }) => {
+    localStorage.setItem(`continuum:storage:v1:${owner}`, JSON.stringify({ url: origin, key }));
+    localStorage.setItem("continuum-personal-" + owner + "-personal-test.supabase.co", JSON.stringify(personal));
+  }, { owner: account, personal: session(personalUser), origin, key });
+  const credential = { id, name: "Continuum IDE", provider: "other", project_ids: [], conversation_ids: [], retrieval: true, capture: false };
+  await page.route(origin + "/rest/v1/rpc/configure_connection", async route => {
+    approvals++;
+    expect(route.request().postDataJSON().p_permissions).toMatchObject({ retrieval: true, writing: false, capture: false, global_access: false, all_history: false });
+    await route.fulfill({ json: { id, token } });
+  });
+  await page.route(origin + "/rest/v1/agent_connections**", async route => {
+    await route.fulfill({ json: new URL(route.request().url()).searchParams.has("id") ? credential : [] });
+  });
+  await page.goto("/app/connections?ide_login=1");
+  await expect(page.getByRole("region", { name: "Terminal access" })).toContainText("test@example.test");
+  await expect(page.getByRole("button", { name: "Use another account" })).toBeVisible();
+  await page.getByRole("button", { name: "Continue with this account" }).click();
+  expect(approvals).toBe(0);
+  await page.getByLabel(/I authorize the selected/).check();
+  await page.getByRole("button", { name: "Create scoped credential" }).click();
+  await page.getByRole("button", { name: "Copy terminal credential" }).click();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied).toBe("continuum-login-v1:" + JSON.stringify({ url: origin, key, token }));
+  expect(page.url()).not.toContain(token);
+  expect(approvals).toBe(1);
+});
+
+test("returns to terminal setup after switching the website account", async ({ page }) => {
+  await fixture(page);
+  let switched = 0;
+  await page.route("https://account-test.supabase.co/auth/v1/logout**", route => route.fulfill({ status: 204 }));
+  await page.route("https://account-test.supabase.co/auth/v1/token**", async route => {
+    switched++;
+    const other = session("33333333-3333-4333-8333-333333333333");
+    await route.fulfill({ json: { ...other, user: { ...other.user, email: "other@example.test" } } });
+  });
+  await page.goto("/app/connections?ide_login=1");
+  await expect(page.getByRole("region", { name: "Continuum account" })).toContainText("test@example.test");
+  await page.getByRole("button", { name: "Use another account" }).click();
+  await expect(page).toHaveURL(/signin\?for=terminal$/);
+  await page.getByLabel("Email address", { exact: true }).fill("other@example.test");
+  await page.getByLabel("Password", { exact: true }).fill("fixture-password");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(/app\/connections\?ide_login=1$/);
+  await expect(page.getByRole("region", { name: "Continuum account" })).toContainText("other@example.test");
+  expect(switched).toBe(1);
+});
+
+test("long conversation deep links keep paging and close controls visible", async ({ page }) => {
+  await fixture(page);
+  const origin = "https://personal-test.supabase.co";
+  const id = "aaaaaaaa-aaaa-4aaa-8aaa-bbbbbbbbbbbb";
+  const title = "Long conversation";
+  await page.addInitScript(({ owner, personal, origin }) => {
+    localStorage.setItem(`continuum:storage:v1:${owner}`, JSON.stringify({ url: origin, key: "sb_publishable_personal_test" }));
+    localStorage.setItem(`continuum-personal-${owner}-personal-test.supabase.co`, JSON.stringify(personal));
+  }, { owner: account, personal: session(personalUser), origin });
+  await page.route(origin + "/rest/v1/conversations**", route => route.fulfill({ json: [{
+    id, title, platform: "chatgpt", created_at: "2026-12-10T00:00:00Z", processing_status: "complete", message_count: 91,
+  }] }));
+  await page.route(origin + "/rest/v1/messages**", route => route.fulfill({ json:
+    Array.from({ length: 91 }, (_, index) => ({
+      id: String(index + 1), role: index % 2 ? "assistant" : "user", content: "Message " + (index + 1),
+    })),
+  }));
+  await page.goto("/app/conversations?open=" + id);
+  const dialog = page.getByRole("dialog", { name: title });
+  const transcript = dialog.getByRole("region", { name: "Conversation transcript" });
+  const navigation = dialog.getByRole("navigation", { name: "Conversation message pages" });
+  await expect(navigation.getByRole("status")).toHaveText("Messages 1 to 30 of 91");
+  await expect(transcript.getByRole("article")).toHaveCount(30);
+  await transcript.evaluate(element => { element.scrollTop = element.scrollHeight; });
+  await expect(navigation.getByRole("button", { name: "Latest" })).toBeInViewport();
+  await expect(dialog.getByRole("button", { name: "Close dialog" })).toBeInViewport();
+  await navigation.getByRole("button", { name: "Next" }).click();
+  await expect(navigation.getByRole("status")).toHaveText("Messages 31 to 60 of 91");
+  expect(await transcript.evaluate(element => element.scrollTop)).toBe(0);
+  await navigation.getByRole("button", { name: "Latest" }).click();
+  await expect(transcript.getByRole("article")).toHaveText(/Message 91/);
+  await expect(navigation.getByRole("button", { name: "Next" })).toBeDisabled();
+  await navigation.getByRole("button", { name: "Previous" }).click();
+  await expect(navigation.getByRole("status")).toHaveText("Messages 61 to 90 of 91");
+  await navigation.getByRole("button", { name: "First" }).click();
+  await expect(transcript.getByText("Message 1", { exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: "Close dialog" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL(/\/app\/conversations$/);
+});
+
+test("project setup links prefill only that project and keep capture approvals separate", async ({ page }) => {
+  await fixture(page);
+  const origin = "https://personal-test.supabase.co";
+  const project = "aaaaaaaa-aaaa-4aaa-8aaa-bbbbbbbbbbbb";
+  const other = "bbbbbbbb-bbbb-4bbb-8bbb-cccccccccccc";
+  await page.addInitScript(({ owner, personal, origin }) => {
+    localStorage.setItem(`continuum:storage:v1:${owner}`, JSON.stringify({ url: origin, key: "sb_publishable_personal_test" }));
+    localStorage.setItem(`continuum-personal-${owner}-personal-test.supabase.co`, JSON.stringify(personal));
+  }, { owner: account, personal: session(personalUser), origin });
+  await page.route(origin + "/rest/v1/projects**", route => route.fulfill({ json: [
+    { id: project, name: "Selected project", status: "active" },
+    { id: other, name: "Other project", status: "active" },
+  ] }));
+  let approvals = 0;
+  await page.route(origin + "/rest/v1/rpc/configure_connection", async route => {
+    approvals++;
+    const value = route.request().postDataJSON();
+    expect(value.p_permissions).toMatchObject({
+      retrieval: true, writing: true, capture: false, global_access: false, all_history: true, project_ids: [project],
+    });
+    await route.fulfill({ status: 403, json: { message: "Browser fixture stopped before storage" } });
+  });
+  let imports = 0;
+  await page.route(origin + "/rest/v1/rpc/import_conversation", async route => {
+    imports++;
+    expect(route.request().postDataJSON()).toMatchObject({
+      p_project: project,
+      p_input: { title: "From phone", platform: "Claude", messages: [{ role: "assistant", content: "A copied excerpt" }] },
+    });
+    await route.fulfill({ json: { id: "imported", duplicate: false, proposals: 0 } });
+  });
+  await page.goto("/app/connections");
+  await page.getByRole("button", { name: "Project setup link", exact: true }).click();
+  await page.getByLabel("Project for setup").selectOption(project);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  const copyLink = page.getByRole("button", { name: "Copy setup link" });
+  const expectedLink = new URL(`/app/connections?project=${project}`, page.url()).href;
+  await copyLink.click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(expectedLink);
+  await page.getByRole("combobox", { name: "Agent or IDE" }).selectOption("cursor");
+  await copyLink.click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(expectedLink);
+  await page.goto(`/app/tools?tool=mcp&project=${project}`);
+  await page.getByRole("link", { name: "Authorize IDE access for this project" }).click();
+  await expect(page).toHaveURL(url => url.pathname === "/app/connections" && url.searchParams.get("project") === project);
+  await page.getByText("Import chat from phone", { exact: true }).click();
+  await page.getByRole("combobox", { name: "Source", exact: true }).selectOption("Claude");
+  await page.getByLabel("Title", { exact: true }).fill("From phone");
+  await page.getByLabel("Chat excerpt").fill("https://example.test/shared-chat");
+  await page.getByRole("button", { name: "Save to project" }).click();
+  await expect(page.getByRole("alert")).toContainText("shared URL alone");
+  expect(imports).toBe(0);
+  await page.getByLabel("Chat excerpt").fill("A copied excerpt");
+  await page.getByRole("button", { name: "Save to project" }).click();
+  await expect(page.getByText("Excerpt saved to this project.")).toBeVisible();
+  expect(imports).toBe(1);
+  await page.goto("/app/projects");
+  await page.getByRole("button", { name: /^Selected project/ }).click();
+  await page.getByRole("link", { name: "Connect an AI tool" }).click();
+  await expect(page).toHaveURL(url => url.pathname === "/app/connections" && url.searchParams.get("project") === project);
+  await page.getByRole("button", { name: "Set up ChatGPT capture" }).click();
+  const dialog = page.getByRole("dialog", { name: "Create connection" });
+  await expect(dialog.getByLabel("Connection name")).toHaveValue("ChatGPT capture - Selected project");
+  await expect(dialog.getByLabel(/Conversation capture/)).toBeChecked();
+  await expect(dialog.getByLabel(/Memory writing/)).not.toBeChecked();
+  await dialog.getByRole("button", { name: "Close dialog" }).click();
+  await page.getByRole("button", { name: "Set up Claude capture" }).click();
+  await expect(dialog.getByLabel("Connection name")).toHaveValue("Claude capture - Selected project");
+  await dialog.getByRole("button", { name: "Close dialog" }).click();
+  await page.getByRole("combobox", { name: "Agent or IDE" }).selectOption("chatgpt");
+  if (process.env.VITE_REMOTE_MCP_ORIGIN && process.env.VITE_REMOTE_MCP_DATABASE_ORIGIN === origin &&
+      process.env.VITE_REMOTE_MCP_OAUTH_ENABLED === "true") {
+    await expect(page.getByRole("button", { name: "Copy project MCP URL" })).toBeVisible();
+  } else {
+    await expect(page.getByText(/workspace operator configures an HTTPS MCP endpoint and OAuth/)).toBeVisible();
+  }
+  await expect(page.getByRole("button", { name: "Set up IDE access" })).toHaveCount(0);
+  await page.getByRole("combobox", { name: "Agent or IDE" }).selectOption("claude-web");
+  if (process.env.VITE_REMOTE_MCP_ORIGIN && process.env.VITE_REMOTE_MCP_DATABASE_ORIGIN === origin) {
+    await expect(page.getByText(`${process.env.VITE_REMOTE_MCP_ORIGIN}/mcp/projects/${project}`, { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Create Claude credential" }).click();
+    await expect(dialog.getByLabel("Connection name")).toHaveValue("Claude web - Selected project");
+    await expect(dialog.getByLabel("Selected project")).toBeChecked();
+    await dialog.getByRole("button", { name: "Close dialog" }).click();
+  } else {
+    await expect(page.getByText(/endpoint must be configured/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Create Claude credential" })).toHaveCount(0);
+  }
+  await page.getByRole("combobox", { name: "Agent or IDE" }).selectOption("cursor");
+  await page.getByRole("button", { name: "Set up IDE access" }).click();
+  await expect(dialog.getByLabel("Connection name")).toHaveValue("Cursor - Selected project");
+  await expect(dialog.getByLabel("Selected project")).toBeChecked();
+  await expect(dialog.getByLabel("Other project")).toHaveCount(0);
+  await expect(dialog.getByLabel(/Allow global context/)).toHaveCount(0);
+  expect(approvals).toBe(0);
+  await dialog.getByLabel(/Memory writing/).check();
+  await dialog.getByLabel(/I authorize the selected/).check();
+  await dialog.getByRole("button", { name: "Create scoped credential" }).click();
+  await expect.poll(() => approvals).toBe(1);
+});

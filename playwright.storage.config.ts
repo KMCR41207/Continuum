@@ -3,7 +3,7 @@ export default defineConfig({
   testDir: "tests/personal-storage-browser",
   workers: 1,
   timeout: 60_000,
-  use: { baseURL: "http://127.0.0.1:5176", trace: "retain-on-failure" },
+  use: { baseURL: process.env.STORAGE_TEST_URL ?? "http://127.0.0.1:5176", trace: "retain-on-failure" },
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },
     {
