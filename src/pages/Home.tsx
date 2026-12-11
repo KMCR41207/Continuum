@@ -6,6 +6,7 @@ import { ContinuityStory } from "../components/ContinuityStory";
 import { MemoryCore } from "../components/immersive/MemoryCore";
 import { WorkflowShowcase } from "../components/immersive/WorkflowShowcase";
 import { selfHosted } from "../lib/localBackend";
+import "../styles/home-depth.css";
 export function Home() {
   return (
     <div className="home-page">
@@ -44,9 +45,13 @@ export function Home() {
           </p>
         </div>
         <div className="hero-visual">
+          <div className="hero-depth" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+          </div>
           <div className="visual-annotation">
             <span>THE LIVING ARCHIVE</span>
-            <span>FIG. 01 ↘</span>
           </div>
           <div className="archive-path" aria-hidden="true">
             <span>
@@ -128,7 +133,7 @@ export function Home() {
               shouldn’t mean rebuilding it from memory—or explaining yourself
               all over again.
             </p>
-            <div className="context-comparison">
+            <div className="context-comparison" data-aos="archive-depth">
               <div>
                 <span className="eyebrow">WITHOUT A SHARED MEMORY</span>
                 <div className="fragmented">
@@ -168,7 +173,9 @@ export function Home() {
             interactive example uses sample data only.
           </p>
         </div>
-        <MemoryLoop />
+        <div className="home-loop-reveal" data-aos="archive-depth">
+          <MemoryLoop />
+        </div>
       </section>
       <section className="content editorial-section memory-section">
         <div>
@@ -195,7 +202,7 @@ export function Home() {
           </ul>
           <TextLink to="/product">Explore your memory workspace</TextLink>
         </div>
-        <div className="memory-preview">
+        <div className="memory-preview" data-aos="archive-depth">
           <div className="archive-tab">
             A RECORD, NOT A BLACK BOX <span>↓</span>
           </div>

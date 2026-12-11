@@ -1,5 +1,50 @@
 import { test, expect } from "@playwright/test";
 
+test("homepage depth panels reveal on scroll and stay still in reduced motion", async ({
+  page,
+}, info) => {
+  // Keep this CSS test independent of the initial WebGL render on software GPUs.
+  await page.route(/\/src\/lib\/threeMemoryScene\.ts(?:\?|$)/, (route) =>
+    route.abort(),
+  );
+  await page.setViewportSize({
+    width: info.project.name === "mobile" ? 390 : 1280,
+    height: 720,
+  });
+  await page.goto("/");
+  const record = page.locator(".memory-preview");
+  const backdrop = page.locator(".hero-depth span").first();
+  const readTransform = () =>
+    record.evaluate((node) => getComputedStyle(node).transform);
+
+  await expect(record).toHaveClass(/aos-init/);
+  await expect(record).not.toHaveClass(/aos-animate/);
+  await expect
+    .poll(readTransform)
+    .toMatch(info.project.name === "mobile" ? /^matrix\(/ : /^matrix3d\(/);
+  await record.scrollIntoViewIfNeeded();
+  await expect(record).toHaveClass(/aos-animate/);
+  await expect.poll(readTransform, { timeout: 10000 }).toBe("none");
+  await expect(record.getByRole("heading", { level: 3 })).toBeVisible();
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(page.locator(".public-site")).toHaveAttribute(
+    "data-motion",
+    "reduced",
+  );
+  await expect.poll(readTransform).toBe("none");
+  await expect
+    .poll(() =>
+      backdrop.evaluate((node) => getComputedStyle(node).animationName),
+    )
+    .toBe("none");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+});
+
 test("AOS initializes on marketing routes and refreshes after React navigation", async ({
   page,
 }) => {

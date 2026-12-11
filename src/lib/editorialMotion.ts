@@ -124,26 +124,6 @@ export function mountEditorialMotion(root: HTMLElement) {
             },
           );
         }
-        const memory = root.querySelector(".memory-section");
-        const preview = memory?.querySelector(".memory-preview");
-        if (memory && preview) {
-          gsap.fromTo(
-            preview,
-            { rotation: 3, scale: 0.92, y: 28 },
-            {
-              rotation: 0,
-              scale: 1,
-              y: -8,
-              ease: "none",
-              scrollTrigger: {
-                trigger: memory,
-                start: "top 90%",
-                end: "center 45%",
-                scrub,
-              },
-            },
-          );
-        }
         const sculpture = root.querySelector(".archive-sculpture");
         const orbit = sculpture?.querySelector(".archive-orbit");
         if (sculpture && story && orbit) {
