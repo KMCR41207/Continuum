@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { AgentCall } from "./gateway.ts";
+import type { ToolMetadata } from "./mcp.ts";
 import {AgentError} from './gateway.ts';
 const safeErrors:Record<string,string>={
   unauthorized:'Credential rejected. Reconnect using a scoped credential from the selected storage.',
@@ -10,7 +11,7 @@ const safeErrors:Record<string,string>={
   schema_unavailable:'Synchronization RPC is missing. Review storage migrations and schema cache.',
   unavailable:'Storage or network unavailable. Check the configured destination and retry.',
 };
-export function registerProjectTools(server: McpServer, call: AgentCall) {
+export function registerProjectTools(server: McpServer, call: AgentCall, toolMetadata?: ToolMetadata) {
   for (const name of [
     "get_project_state",
     "get_project_updates",
@@ -37,6 +38,7 @@ export function registerProjectTools(server: McpServer, call: AgentCall) {
           readOnlyHint: name.startsWith("get_"),
           openWorldHint: false,
         },
+        ...(toolMetadata && { _meta: toolMetadata(name.startsWith("get_")) }),
       },
       async (args) => {
         try {

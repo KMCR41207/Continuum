@@ -5,6 +5,7 @@ dist/
 .env.*
 !.env.example
 !.env.agent.example
+!.env.mcp-staging.example
 test-results/
 playwright-report/
 .venv/

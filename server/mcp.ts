@@ -7,10 +7,17 @@ import { attachmentList } from "../src/lib/memory.ts";
 import { registerConversationTool } from "./conversationTool.ts";
 import {registerProjectTools} from './projectTools.ts';
 
-export function createMemoryServer(call: AgentCall) {
+const projectTools = new Set([
+  "test_connection", "get_project_context", "search_conversations", "search_memory",
+  "recall_memory", "get_recent_context", "save_project_note", "save_memory", "update_memory",
+]);
+
+export type ToolMetadata = (readOnly: boolean) => Record<string, unknown>;
+
+export function createMemoryServer(call: AgentCall, projectOnly = false, toolMetadata?: ToolMetadata) {
   const server = new McpServer({ name: "continuum-memory", version: "0.2.0" });
-  registerConversationTool(server, call);
-  registerProjectTools(server,call);
+  registerConversationTool(server, call, toolMetadata);
+  registerProjectTools(server, call, toolMetadata);
   const project_id = z.uuid().optional();
   const page = {
     project_id,
@@ -159,25 +166,18 @@ export function createMemoryServer(call: AgentCall) {
     },
   ];
   for (const tool of tools) {
+    if (projectOnly && !projectTools.has(tool.name)) continue;
+    const readOnly = ![
+      "save_memory", "update_memory", "save_project_note", "capture_conversation",
+      "create_link", "join_link", "post_to_link", "close_link",
+    ].includes(tool.name);
     server.registerTool(
       tool.name,
       {
         description: tool.description,
         inputSchema: z.object(tool.schema),
-        annotations: {
-          readOnlyHint: ![
-            "start_session", "publish_progress", "end_session",
-            "save_memory",
-            "update_memory",
-            "save_project_note",
-            "capture_conversation",
-            "create_link",
-            "join_link",
-            "post_to_link",
-            "close_link",
-          ].includes(tool.name),
-          openWorldHint: false,
-        },
+        annotations: { readOnlyHint: readOnly, openWorldHint: false },
+        ...(toolMetadata && { _meta: toolMetadata(readOnly) }),
       },
       async (args) => {
         try {
