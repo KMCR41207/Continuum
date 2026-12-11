@@ -197,6 +197,7 @@ function WorkspaceLayout() {
           <div className="sidebar-bottom">
             {runtimeSelected()&&<NavLink to="/app/storage">Storage and preferences</NavLink>}
             <NavLink to="/help"><BookOpen size={16} />Help and walkthrough</NavLink>
+            <NavLink to="/install">Install or update app</NavLink>
             {personalStorageRequired ? <NavLink to="/storage"><BookOpen size={16} />My database setup</NavLink> : null}
             <NavLink to="/docs">
               <BookOpen size={16} />

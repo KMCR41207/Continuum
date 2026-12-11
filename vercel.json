@@ -4,7 +4,7 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
-      "source": "/((?!(?:assets|downloads|help)/).*)",
+      "source": "/((?!(?:assets|downloads|help)/|manifest\\.webmanifest$|app-icon-(?:192|512)\\.png$).*)",
       "destination": "/index.html"
     }
   ],
