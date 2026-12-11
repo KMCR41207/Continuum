@@ -93,3 +93,61 @@ it("lifecycle reads recover one offline checkpoint without changing its retry ke
     await rm(root,{recursive:true,force:true});
   }
 });
+
+it("uses its acknowledged revision for the next write without skipping incremental reads", async () => {
+ const root = await mkdtemp(join(tmpdir(), "continuum-separate-cursors-"));
+ const project = "11111111-1111-4111-8111-111111111111";
+ const writes: unknown[] = [];
+ const reads: unknown[] = [];
+ try {
+  await writeFile(join(root, "CONTINUUM.md"), `project: ${project}`);
+  await writeFile(join(root, "report.json"), JSON.stringify({ summary: "Checkpoint" }));
+  const ctx = {
+   cwd: root, home: root, env: { CONTINUUM_TOKEN: "ctm_" + "a".repeat(64) },
+   call: async (op: string, args: { base_revision: number; after_revision: number }) => {
+    if (op === "start_session") return { persisted: true };
+    if (op === "publish_progress") {
+     writes.push(args.base_revision);
+     return { id: project, persisted: true, revision: writes.length, conflict: false };
+    }
+    reads.push(args.after_revision);
+    return { updates: [], next_revision: writes.length };
+   },
+  } as unknown as CliContext;
+  await projectSync(["publish", "report.json"], ctx);
+  await projectSync(["publish", "report.json"], ctx);
+  await projectSync(["pull"], ctx);
+  expect(writes).toEqual([0, 1]);
+  expect(reads).toEqual([0]);
+ } finally {
+  await rm(root, { recursive: true, force: true });
+ }
+});
+
+it("acknowledges a durable Drive checkpoint while its remote upload is pending", async () => {
+ const root = await mkdtemp(join(tmpdir(), "continuum-drive-ack-"));
+ const project = "11111111-1111-4111-8111-111111111111";
+ const token = "ctm_" + "a".repeat(64);
+ const { bindStorage } = await import("../../server/storageBindings");
+ let remote = false;
+ const writes: string[] = [];
+ try {
+  bindStorage(root, project, {provider:"drive", token, drive_profile:"default", drive_account:"fixture"});
+  await writeFile(join(root, "CONTINUUM.md"), `project: ${project}`);
+  await writeFile(join(root, "report.json"), JSON.stringify({ summary: "Offline Drive checkpoint" }));
+  const ctx = { cwd:root, home:root, env:{}, call:async(op:string) => {
+   writes.push(op);
+   return {id:project,revision:1,persisted:true,cloud_persisted:remote,pending_remote:!remote};
+  }} as unknown as CliContext;
+  await expect(projectSync(["publish", "report.json"], ctx)).resolves.toMatchObject({
+   synchronized:false,pending_local:0,pending_remote:true,cloud_persisted:false,
+  });
+  remote = true;
+  await expect(projectSync(["flush"], ctx)).resolves.toMatchObject({
+   synchronized:true,pending_local:0,pending_remote:false,cloud_persisted:true,acknowledgements:[],
+  });
+  expect(writes.filter(op => op === "publish_progress")).toHaveLength(1);
+ } finally {
+  await rm(root, {recursive:true, force:true});
+ }
+});

@@ -20,7 +20,7 @@ import {
 } from "./cli.ts";
 
 type Pending = { operation: string; args: Record<string, unknown>; queuedAt?:number };
-type State = { revision: number; session_id: string; pending: Pending[]; queue_notice?:string; destination?:string };
+type State = { revision: number; write_revision?: number; session_id: string; pending: Pending[]; queue_notice?:string; destination?:string };
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 export function gitEvidence(cwd: string) {
   const git = (args: string[]) =>
@@ -85,15 +85,38 @@ export async function projectSync(argv: string[], ctx: CliContext) {
     !["https:", "http:"].includes(app.protocol)
   )
     throw Error("Invalid application URL");
-  const link = new URL(`/app/projects?open=${project}`, app).href;
+  const link = new URL(`/app/connections?project=${project}`, app).href;
   if (action === "bind") {
-    await heartbeat(ctx);
-    await ctx.call("get_project_state", { project_id: project });
-    const {readBinding,bindStorage}=await import('./storageBindings.ts');
-    if(!readBinding(ctx.home,project)){
-      const token=await readToken(ctx.home,ctx.env);if(!token)throw Error('Project credential missing');
-      const destination=await gatewayEnv(ctx.home,ctx.env,token);
-      bindStorage(ctx.home,project,destination.CONTINUUM_STORAGE_PROVIDER==='local'?{provider:'local',token}:{provider:'supabase',token,supabase_url:destination.CONTINUUM_SUPABASE_URL,supabase_key:destination.CONTINUUM_SUPABASE_KEY,api_url:destination.CONTINUUM_API_URL});
+    const {readBinding, bindStorage, replaceSupabaseCredential} = await import("./storageBindings.ts");
+    const binding = readBinding(ctx.home, project);
+    if (args.includes("--refresh-credential")) {
+      if (binding?.provider !== "supabase") throw Error("Credential renewal requires an existing Supabase project binding");
+      const token = await readToken(ctx.home, ctx.env);
+      if (!token) throw Error("Sign in with the replacement credential first");
+      const destination = await gatewayEnv(ctx.home, ctx.env, token);
+      if ((destination.CONTINUUM_STORAGE_PROVIDER && destination.CONTINUUM_STORAGE_PROVIDER !== "supabase") ||
+          destination.CONTINUUM_API_URL !== binding.api_url || destination.CONTINUUM_SUPABASE_URL !== binding.supabase_url)
+        throw Error("Credential renewal requires the same storage destination as the project binding");
+      const call = ctx.gatewayFor(token, binding.api_url, binding.supabase_url && destination.CONTINUUM_SUPABASE_KEY
+        ? { url: binding.supabase_url, key: destination.CONTINUUM_SUPABASE_KEY } : undefined);
+      const verified = await call("get_project_state", { project_id: project }) as {project_id?: string; revision?: number};
+      if (verified?.project_id !== project || !Number.isSafeInteger(verified.revision))
+        throw Error("The replacement credential did not return this project state");
+      replaceSupabaseCredential(ctx.home, project, binding, { ...binding, token, supabase_key: destination.CONTINUUM_SUPABASE_KEY });
+    } else {
+      await heartbeat(ctx);
+      await ctx.call("get_project_state", { project_id: project });
+      if (!binding) {
+        const token = await readToken(ctx.home, ctx.env);
+        if (!token) throw Error("Project credential missing");
+        const destination = await gatewayEnv(ctx.home, ctx.env, token);
+        if (destination.CONTINUUM_STORAGE_PROVIDER === "drive") {
+          throw Error("Create or join this Drive project before binding the IDE. No other provider was selected.");
+        }
+        bindStorage(ctx.home, project, destination.CONTINUUM_STORAGE_PROVIDER === "local"
+          ? { provider: "local", token }
+          : { provider: "supabase", token, supabase_url: destination.CONTINUUM_SUPABASE_URL, supabase_key: destination.CONTINUUM_SUPABASE_KEY, api_url: destination.CONTINUUM_API_URL });
+      }
     }
     await writeFile(
       localFile,
@@ -149,6 +172,7 @@ export async function projectSync(argv: string[], ctx: CliContext) {
       if (
         !Array.isArray(state.pending) ||
         !Number.isSafeInteger(state.revision) ||
+        (state.write_revision !== undefined && !Number.isSafeInteger(state.write_revision)) ||
         !uuid.test(state.session_id)
       )
         throw Error("Invalid sync state");
@@ -177,7 +201,13 @@ export async function projectSync(argv: string[], ctx: CliContext) {
         session_id: state.session_id,
       })) as any;
       if (result?.persisted !== true) throw Error("Session not acknowledged");
+      return result;
     };
+    function recordAcknowledgement(next: Pending, ack: { revision: number; conflict?: boolean }) {
+      const base = Number(next.args.base_revision);
+      if (ack.conflict === false && Number.isSafeInteger(base) && ack.revision === base + 1)
+        state.write_revision = Math.max(state.write_revision ?? 0, ack.revision);
+    }
     // Lifecycle reads retry one already-authored checkpoint before reading context.
     // Preserve its original session/retry key and never invent progress in a hook.
     if (
@@ -190,6 +220,7 @@ export async function projectSync(argv: string[], ctx: CliContext) {
       if (ack?.persisted !== true || !Number.isSafeInteger(ack.revision) ||
           ack.revision < 1 || typeof ack.id !== "string")
         throw Error("No persistence acknowledgement; checkpoint remains queued");
+      recordAcknowledgement(next, ack);
       state.pending.shift();
       await save();
       if (state.pending.length)
@@ -231,7 +262,7 @@ export async function projectSync(argv: string[], ctx: CliContext) {
         args: {
           project_id: project,
           session_id: state.session_id,
-          base_revision: state.revision,
+          base_revision: Math.max(state.revision, state.write_revision ?? 0),
           idempotency_key: randomUUID(),
           progress: { ...progress, git: gitEvidence(root) },
           status: option("--status") || "interrupted",
@@ -240,7 +271,7 @@ export async function projectSync(argv: string[], ctx: CliContext) {
       await save();
     }
     if (["publish", "end", "flush"].includes(action)) {
-      await start();
+      const started = await start();
       const acknowledgements = [];
       while (
         state.pending.length &&
@@ -258,13 +289,18 @@ export async function projectSync(argv: string[], ctx: CliContext) {
           throw Error(
             "No persistence acknowledgement; checkpoint remains queued",
           );
+        recordAcknowledgement(next, ack);
         acknowledgements.push(ack);
         state.pending.shift();
         await save();
       }
+      const last = acknowledgements.at(-1) ?? started;
+      const driveStatus = env.CONTINUUM_STORAGE_PROVIDER === "drive";
+      const pendingRemote = driveStatus && last.pending_remote === true;
       return {
-        synchronized: state.pending.length === 0,
+        synchronized: state.pending.length === 0 && (!driveStatus || last.cloud_persisted === true),
         pending_local: state.pending.length,
+        ...(driveStatus ? { pending_remote: pendingRemote, cloud_persisted: last.cloud_persisted === true } : {}),
         acknowledgements,
       };
     }

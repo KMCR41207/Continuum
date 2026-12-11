@@ -14,3 +14,37 @@ it('preserves project storage across runtime selection changes and refuses silen
   expect(await call('list_projects')).toEqual([expect.objectContaining({id:project})]);
  }finally{s.close();rmSync(home,{recursive:true,force:true});}
 });
+
+it("renews a Supabase binding only after a fresh scoped read at the same destination", async () => {
+ const { runCommand } = await import("../../server/cli");
+ const { randomUUID } = await import("node:crypto");
+ const home = mkdtempSync(join(tmpdir(), "continuum-renew-"));
+ const project = randomUUID();
+ const api_url = "http://127.0.0.1:3102";
+ const oldToken = "ctm_" + "a".repeat(64);
+ const newToken = "ctm_" + "b".repeat(64);
+ try {
+  bindStorage(home, project, { provider: "supabase", token: oldToken, api_url });
+  let allow = false;
+  const context = {
+   cwd: home, home, env: { CONTINUUM_API_URL: api_url, CONTINUUM_TOKEN: newToken },
+   gatewayFor: (token: string) => {
+    expect(token).toBe(newToken);
+    return async () => {
+     if (!allow) throw Error("Project access denied");
+     return { project_id: project, revision: 3 };
+    };
+   },
+  };
+  const args = ["sync", "bind", project, "--refresh-credential"];
+  await expect(runCommand(args, context)).rejects.toThrow("Project access denied");
+  expect(readBinding(home, project)?.token).toBe(oldToken);
+  await expect(runCommand(args, { ...context, env: { ...context.env, CONTINUUM_API_URL: "https://other.example" } })).rejects.toThrow(/same storage destination/);
+  expect(readBinding(home, project)?.token).toBe(oldToken);
+  allow = true;
+  await expect(runCommand(args, context)).resolves.toMatchObject({ project_id: project, link: expect.stringContaining("/app/connections?project=") });
+  expect(readBinding(home, project)).toMatchObject({provider:"supabase", token:newToken, api_url});
+ } finally {
+  rmSync(home, {recursive:true, force:true});
+ }
+});

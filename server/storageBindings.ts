@@ -1,5 +1,6 @@
-import { readFileSync,writeFileSync,mkdirSync,existsSync } from 'node:fs';
+import { readFileSync,writeFileSync,mkdirSync,existsSync,renameSync,unlinkSync } from 'node:fs';
 import {join} from 'node:path';
+import {randomUUID} from 'node:crypto';
 export type StorageBinding={provider:'local'|'supabase'|'drive';token:string;supabase_url?:string;supabase_key?:string;api_url?:string;drive_profile?:string;drive_account?:string};
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 function path(home:string,id:string){if(!uuid.test(id))throw Error('Invalid project UUID');return join(home,'.continuum','projects',id.toLowerCase()+'.json');}
@@ -29,4 +30,17 @@ export function bindStorage(home:string,id:string,binding:StorageBinding){
 export function bindingEnvironment(home:string,binding:StorageBinding):NodeJS.ProcessEnv{
  if(binding.provider==='drive')return {CONTINUUM_STORAGE_PROVIDER:'drive',CONTINUUM_LOCAL_HOME:home,CONTINUUM_TOKEN:binding.token,CONTINUUM_DRIVE_PROFILE:binding.drive_profile,CONTINUUM_DRIVE_ACCOUNT:binding.drive_account};
  return binding.provider==='local'?{CONTINUUM_STORAGE_PROVIDER:'local',CONTINUUM_LOCAL_HOME:home,CONTINUUM_TOKEN:binding.token}:{CONTINUUM_TOKEN:binding.token,CONTINUUM_SUPABASE_URL:binding.supabase_url,CONTINUUM_SUPABASE_KEY:binding.supabase_key,CONTINUUM_API_URL:binding.api_url};
+}
+
+export function replaceSupabaseCredential(home: string, id: string, previous: StorageBinding, next: StorageBinding) {
+ const file = path(home, id);
+ if (previous.provider !== "supabase" || next.provider !== "supabase" ||
+     next.api_url !== previous.api_url || next.supabase_url !== previous.supabase_url ||
+     !/^ctm_[a-f0-9]{64}$/.test(next.token)) throw Error("Credential renewal requires the same Supabase storage destination");
+ if (JSON.stringify(readBinding(home, id)) !== JSON.stringify(previous))
+   throw Error("Project storage changed. Review the binding and try again.");
+ const temporary = file + "." + randomUUID() + ".tmp";
+ writeFileSync(temporary, JSON.stringify(next), {mode: 0o600, flag: "wx"});
+ try { renameSync(temporary, file); }
+ catch (error) { unlinkSync(temporary); throw error; }
 }
