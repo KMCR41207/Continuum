@@ -10,7 +10,7 @@ it('uses desktop PKCE random state loopback and only appdata, then refreshes and
   if(url.endsWith('/revoke'))return new Response('',{status:200});
   requests++;const body=new URLSearchParams(options.body);
   if(body.get('grant_type')==='authorization_code'){expect(body.get('code_verifier')?.length).toBeGreaterThan(40);expect(body.get('code')).toBe('fixture-code');}
-  return Response.json({access_token:'fixture-access',refresh_token:'fixture-refresh',expires_in:3600,scope:driveScope});
+  return Response.json({access_token:'fixture-access',refresh_token:requests===1?'fixture-refresh':'fixture-rotated',expires_in:3600,scope:driveScope});
  };
  const oauth=new DriveOAuth(store,'qa',fetcher as typeof fetch);
  expect(await oauth.authorize(client,async href=>{
@@ -19,7 +19,7 @@ it('uses desktop PKCE random state loopback and only appdata, then refreshes and
   callback.searchParams.set('state',url.searchParams.get('state')!);expect((await fetch(callback)).status).toBe(200);return true;
  })).toEqual({connected:true,account_id:'fixture-account',scope:driveScope});
  const stored=await oauth.credentials();await store.set('qa',JSON.stringify({...stored,expires_at:0}));
- expect(await oauth.accessToken()).toBe('fixture-access');expect(requests).toBe(2);
+ expect(await oauth.accessToken()).toBe('fixture-access');expect(requests).toBe(2);expect((await oauth.credentials()).refresh_token).toBe('fixture-rotated');
  expect(await oauth.disconnect()).toEqual({disconnected:true,revoked:true});expect(await store.get('qa')).toBe(null);
 });
 it('rejects web client configuration, denied browser startup and broader scopes',async()=>{

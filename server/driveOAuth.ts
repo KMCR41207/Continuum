@@ -68,7 +68,9 @@ export class DriveOAuth{
    const tokens=await this.credentials();if(tokens.expires_at>Date.now()+60000)return tokens.access_token;
    const result=await this.token({grant_type:'refresh_token',refresh_token:tokens.refresh_token,client_id:tokens.client.client_id,client_secret:tokens.client.client_secret});
    if(result.scope&&result.scope.split(' ').some((s:string)=>s!==driveScope))throw Error('Unexpected Drive grant scope');
-   await this.store.set(this.profile,JSON.stringify({...tokens,access_token:result.access_token,expires_at:Date.now()+result.expires_in*1000}));return result.access_token;
+   await this.store.set(this.profile,JSON.stringify({...tokens,access_token:result.access_token,
+     refresh_token:typeof result.refresh_token==='string'&&result.refresh_token?result.refresh_token:tokens.refresh_token,
+     expires_at:Date.now()+result.expires_in*1000}));return result.access_token;
   })();
   try{return await this.pending;}finally{this.pending=null;}
  }
