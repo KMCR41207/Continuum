@@ -1,4 +1,6 @@
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
+import { readRuntimePair } from "../../lib/runtimeStorage";
 import {ProjectProgress} from '../../components/ProjectProgress';
 import { Plus, ArrowUpRight, FolderKanban } from "lucide-react";
 import { useWorkspace } from "../../components/AppLayout";
@@ -45,6 +47,17 @@ export function Projects() {
   const { workspace } = useWorkspace();
   const [selected, setSelected] = useState<Project | "new" | null>(null);
   const [error, setError] = useState("");
+  const [projectCopyStatus, setProjectCopyStatus] = useState("");
+  const runtimePair = readRuntimePair();
+  const activeProject = selected === "new" ? null : selected;
+  const projectChats = activeProject ? conversations.data.filter(chat => chat.project_id === activeProject.id) : [];
+  const chatSources = new Map<string, Conversation[]>();
+  for (const chat of projectChats) {
+    const platform = chat.platform.toLowerCase();
+    const source = chatSources.get(platform);
+    if (source) source.push(chat);
+    else chatSources.set(platform, [chat]);
+  }
   const [busy, setBusy] = useState(false);
   const [graphProject, setGraphProject] = useState(new URLSearchParams(window.location.search).get('open')||"");
   const focusedProject =
@@ -131,6 +144,17 @@ export function Projects() {
           label: "Reviewed destination; current permissions still apply",
         });
     });
+  async function copyProjectSetup(projectId: string) {
+    const url = new URL("/app/connections", window.location.origin);
+    url.searchParams.set("project", projectId);
+    try {
+      await navigator.clipboard.writeText(url.href);
+      setProjectCopyStatus("Project setup link copied. Access requires separate approval.");
+    } catch {
+      setProjectCopyStatus("Could not copy the setup link. Open Connect an AI tool to copy its address.");
+    }
+  }
+
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setBusy(true);
@@ -247,10 +271,28 @@ export function Projects() {
       {selected && (
         <Modal
           title={selected === "new" ? "Create a project" : selected.name}
-          onClose={() => setSelected(null)}
+          onClose={() => { setSelected(null); setProjectCopyStatus(""); }}
         >
           <form className="modal-body" onSubmit={save}>
             {error && <Notice error>{error}</Notice>}
+            {activeProject && <section aria-label="Project access">
+              <h3>Project access</h3>
+              <p>Connect an IDE to read approved project memories, find conversations, and continue from the latest progress. Grant writing separately to publish progress or propose memory updates.</p>
+              {runtimePair ? (
+                <>
+                  <Link className="button secondary" to="/app/tools?tool=mcp">Connect an AI tool</Link>
+                  {runtimePair.provider === "local" && runtimePair.project_id === activeProject.id && (
+                    <p>To create a same-device setup link, run <code>{`continuum project-link create --project ${activeProject.id} --origin ${window.location.origin} --approve`}</code>.</p>
+                  )}
+                </>
+              ) : (
+                <div className="modal-actions">
+                  <Link className="button" to={`/app/connections?project=${activeProject.id}`}>Connect an AI tool</Link>
+                  <button className="button secondary" type="button" onClick={() => void copyProjectSetup(activeProject.id)}>Copy project setup link</button>
+                </div>
+              )}
+              {projectCopyStatus && <p role="status">{projectCopyStatus}</p>}
+            </section>}
             <label>
               Project name
               <input
@@ -333,6 +375,18 @@ export function Projects() {
                       {new Date(m.updated_at).toLocaleString()}
                     </p>
                   ))}
+                <h3>Conversation sources</h3>
+                <p>View the original conversations grouped by provider. With project history access, an IDE can find them using <code>search_conversations</code> and open them using <code>get_conversation</code>.</p>
+                {conversations.error && <Notice error>{conversations.error}</Notice>}
+                {Array.from(chatSources, ([platform, chats]) => (
+                  <details key={platform}>
+                    <summary>{platform === "chatgpt" ? "ChatGPT" : platform === "claude" ? "Claude" : chats[0].platform} ({chats.length})</summary>
+                    <ul>{chats.map(chat => (
+                      <li key={chat.id}><Link to={`/app/conversations?open=${chat.id}`}>{chat.title}</Link>{chat.excluded && " (excluded from agent access)"}</li>
+                    ))}</ul>
+                  </details>
+                ))}
+                {!conversations.loading && chatSources.size === 0 && <p>No conversations saved to this project yet.</p>}
                 <h3>Connected agents</h3>
                 <p>
                   {agents.data

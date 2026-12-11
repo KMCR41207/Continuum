@@ -32,7 +32,7 @@ export async function importConversation(
     p_proposals: null,
   });
   if (error) throw error;
-  return data as { id: string; duplicate: boolean; proposals: number };
+  return data as { id: string; duplicate: boolean; proposals: number; pending_remote?: boolean };
 }
 export async function updateMemory(
   memory: Memory,

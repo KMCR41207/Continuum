@@ -1,6 +1,13 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Plus, RefreshCw, KeyRound } from "lucide-react";
+import { ProjectProgress } from "../../components/ProjectProgress";
+import { ProjectMobileCapture } from "./ProjectMobileCapture";
+import { TerminalAccount } from "../../components/TerminalAccount";
+import { useWebsiteAccount } from "../../components/PersonalStorageGate";
+import { useAuth } from "../../lib/AuthContext";
+import { readStorageConnection } from "../../lib/personalStorage";
+import { formatTerminalCredential, terminalConnectionsPath } from "../../lib/terminalLogin";
 import { useWorkspace } from "../../components/AppLayout";
 import { useRecords } from "../../lib/useRecords";
 import { db } from "../../lib/supabase";
@@ -22,6 +29,15 @@ export const providers = [
   "antigravity",
   "other",
 ];
+const projectClients = {
+  codex: "Codex",
+  cursor: "Cursor",
+  claude: "Claude Code",
+  kiro: "Kiro",
+  chatgpt: "ChatGPT web",
+  "claude-web": "Claude web",
+} as const;
+type ProjectClient = keyof typeof projectClients;
 const names: Record<string, string> = {
   chatgpt: "ChatGPT",
   claude: "Claude",
@@ -96,10 +112,68 @@ const defaults: Permissions = {
 const date = (value: string | null) =>
   value ? new Date(value).toLocaleString() : "None yet";
 
-export function Connections(){
- if(!runtimeSelected())return <HostedConnections/>;
- const pair=readRuntimePair();return <><div className="page-header"><div><h1>Connections</h1><p>Scoped access to the selected {pair?.provider} project.</p></div></div><section className="app-section"><h2>Paired browser permissions</h2><p>{Object.entries(pair?.permissions??{}).filter(([,enabled])=>enabled).map(([name])=>name).join(', ')||'No capabilities recorded'}</p><p>The browser credential is bound to this exact origin and project. It cannot approve its own additional permissions.</p><Link className="button secondary" to="/app/tools">Connect an IDE or extension</Link><Link className="button secondary" to="/app/storage">Connection status and revocation</Link><p>Hosted account credentials and conversation-history grants are not used here. Additional runtime credentials are approved through separate bridge pairing. Native per-agent credential editing is not available in this screen.</p></section></>;
+export function Connections() {
+  return runtimeSelected() ? <RuntimeConnections /> : <HostedConnections />;
 }
+
+function RuntimeConnections() {
+  const [params, setParams] = useSearchParams();
+  const pair = readRuntimePair();
+  const projects = useRecords<Project>("projects");
+  const project = projects.data.find(candidate => candidate.id === pair?.project_id);
+  const [status, setStatus] = useState("");
+  const requested = params.get("project");
+  return <>
+    <div className="page-header">
+      <div><h1>Connections</h1><p>Scoped access to the selected {pair?.provider} project.</p></div>
+      {pair && <button className="button" onClick={() => setParams({ project: pair.project_id })}>Project setup link</button>}
+    </div>
+    {requested && requested !== pair?.project_id && <Notice error>Open this link with the matching project runtime on this device.</Notice>}
+    {project && requested === project.id && <section className="app-section" aria-label="Project connection">
+      <h2>{project.name}</h2>
+      <p>{project.description}</p>
+      {project.instructions && <p>{project.instructions}</p>}
+      <div className="modal-actions">
+        <button className="button secondary" onClick={() => void copySetupLink(project.id, setStatus)}>Copy setup link</button>
+        <Link className="button secondary" to="/app/tools?tool=mcp">Connect an AI tool</Link>
+      </div>
+      {status && <p role="status">{status}</p>}
+      <ProjectProgress projectId={project.id} />
+      {pair?.provider === "drive" && pair.permissions?.capture && <ProjectMobileCapture projectId={project.id} />}
+      {pair?.provider === "local" && <p>Mobile capture requires cloud storage. Local SQLite is stored on this device.</p>}
+    </section>}
+    <section className="app-section">
+      <h2>Paired browser permissions</h2>
+      <p>{Object.entries(pair?.permissions ?? {}).filter(([,enabled]) => enabled).map(([name]) => name).join(", ") || "No capabilities recorded"}</p>
+      <p>Approve additional runtime permissions through bridge pairing.</p>
+      <Link className="button secondary" to="/app/storage">Connection status and revocation</Link>
+    </section>
+  </>;
+}
+
+function remoteProjectEndpoint(projectId: string, storageUrl?: string) {
+  const configured = import.meta.env.VITE_REMOTE_MCP_ORIGIN;
+  const database = import.meta.env.VITE_REMOTE_MCP_DATABASE_ORIGIN;
+  if (!configured || !database || !storageUrl) return null;
+  try {
+    if (new URL(storageUrl).origin !== new URL(database).origin) return null;
+    const url = new URL(configured);
+    if (url.protocol !== "https:" || url.pathname !== "/" || url.username || url.password || url.search || url.hash) return null;
+    return new URL(`/mcp/projects/${projectId}`, url).href;
+  } catch {
+    return null;
+  }
+}
+
+async function copySetupLink(projectId: string, setStatus: (message: string) => void) {
+  try {
+    await navigator.clipboard.writeText(new URL(`/app/connections?project=${projectId}`, window.location.origin).href);
+    setStatus("Setup link copied. Each client still needs approved access.");
+  } catch {
+    setStatus("Clipboard unavailable. Copy the address from your browser.");
+  }
+}
+
 function HostedConnections() {
   const { workspace } = useWorkspace();
   const records = useRecords<Connection>("agent_connections");
@@ -119,6 +193,17 @@ function HostedConnections() {
   const [project, setProject] = useState("");
   const [params, setParams] = useSearchParams();
   const ideChat = params.get("ide_chat");
+  const requestedProject = params.get("project");
+  const [showSetup, setShowSetup] = useState(false);
+  const [linkStatus, setLinkStatus] = useState("");
+  const setupProject = projects.data.find(candidate => candidate.id === requestedProject);
+  const [projectClient, setProjectClient] = useState<ProjectClient>("codex");
+  const [projectPreset, setProjectPreset] = useState<"ide" | "capture" | null>(null);
+  const terminalLogin = params.get("ide_login") === "1" && !selfHosted;
+  const { session } = useAuth();
+  const website = useWebsiteAccount();
+  const storage = website ? readStorageConnection(website.id) : null;
+  const remoteEndpoint = setupProject ? remoteProjectEndpoint(setupProject.id, storage?.url) : null;
   const [setupError, setSetupError] = useState("");
   useEffect(() => {
     if (!ideChat) return;
@@ -147,6 +232,7 @@ function HostedConnections() {
   }, [ideChat, workspace.id, setParams]);
   function open(c: Connection | "new") {
     setSelected(c);
+    setProjectPreset(null);
     setPermissions(c === "new" ? { ...defaults } : c);
     setProvider(c === "new" ? "other" : c.provider);
     setName(c === "new" ? "" : c.name);
@@ -156,6 +242,20 @@ function HostedConnections() {
     setNotice("");
     setRaw("");
     setProject("");
+  }
+  function openProjectConnection(source?: "chatgpt" | "claude") {
+    if (!setupProject) return;
+    open("new");
+    setProjectPreset(source ? "capture" : "ide");
+    setProvider(source ?? (projectClient === "kiro" ? "other" : projectClient === "claude-web" ? "claude" : projectClient));
+    setName(`${source ? names[source] + " capture" : projectClients[projectClient]} - ${setupProject.name}`.slice(0, 100));
+    setPermissions({
+      ...defaults,
+      retrieval: true,
+      capture: source !== undefined,
+      all_history: source === undefined,
+      project_ids: [setupProject.id],
+    });
   }
   async function refresh() {
     await Promise.all([records.reload(), events.reload()]);
@@ -268,10 +368,10 @@ function HostedConnections() {
             permissions.
           </p>
         </div>
-        <button className="button" onClick={() => open("new")}>
-          <Plus size={16} />
-          New connection
-        </button>
+        <div className="modal-actions">
+          <button className="button secondary" aria-expanded={showSetup || Boolean(requestedProject)} onClick={() => setShowSetup(true)}>Project setup link</button>
+          <button className="button" onClick={() => open("new")}><Plus size={16} /> New connection</button>
+        </div>
       </div>
       <Notice>
         {selfHosted
@@ -280,6 +380,91 @@ function HostedConnections() {
         Provider names identify your intended source or client; live provider
         compatibility has not been verified.
       </Notice>
+      {!terminalLogin && !selfHosted && <p><Link to={terminalConnectionsPath}>Connect a terminal using your website account</Link></p>}
+      {(showSetup || requestedProject) && <section id="project-setup" className="app-section" aria-label="Project connection">
+        <h2>{setupProject ? `Connect to ${setupProject.name}` : "Connect to a project"}</h2>
+        <label>
+          Project for setup
+          <select value={setupProject?.id ?? ""} onChange={event => {
+            const id = event.target.value;
+            setLinkStatus("");
+            setParams(previous => {
+              const next = new URLSearchParams(previous);
+              if (id) next.set("project", id); else next.delete("project");
+              return next;
+            });
+          }}>
+            <option value="">Choose a project</option>
+            {projects.data.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
+          </select>
+        </label>
+        {setupProject ? <>
+          <p>Share this setup link to identify the project. Each client needs its own approved access to read context or publish progress.</p>
+          <label>
+            Agent or IDE
+            <select value={projectClient} onChange={event => setProjectClient(event.target.value as ProjectClient)}>
+              {Object.entries(projectClients).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            </select>
+          </label>
+          <div className="modal-actions">
+            <button className="button secondary" onClick={() => void copySetupLink(setupProject.id, setLinkStatus)}>Copy setup link</button>
+            {projectClient === "claude-web" && remoteEndpoint &&
+              <button className="button" onClick={() => openProjectConnection()}>Create Claude credential</button>}
+            {projectClient !== "chatgpt" && projectClient !== "claude-web" && (
+              <button className="button" onClick={() => openProjectConnection()}>Set up IDE access</button>
+            )}
+            {!selfHosted && <>
+              <button className="button secondary" onClick={() => openProjectConnection("chatgpt")}>Set up ChatGPT capture</button>
+              <button className="button secondary" onClick={() => openProjectConnection("claude")}>Set up Claude capture</button>
+            </>}
+          </div>
+          {!selfHosted && <p>Capture uses the authorized browser extension. Select the provider and this project in extension settings. To capture a chat started on your phone, open the conversation in a desktop browser on the same ChatGPT or Claude account, or import an export.</p>}
+          {projectClient === "chatgpt" && (remoteEndpoint && import.meta.env.VITE_REMOTE_MCP_OAUTH_ENABLED === "true" ? <>
+            <ol>
+              <li>Ask the workspace operator to approve your OAuth account for this project.</li>
+              <li>Add the project URL in ChatGPT’s custom MCP setup and select OAuth.</li>
+              <li>Sign in to the approved account. Read access lets you retrieve context. Publishing progress also requires write access.</li>
+            </ol>
+            <p><code>{remoteEndpoint}</code></p>
+            <button className="button secondary" onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(remoteEndpoint);
+                setLinkStatus("Project MCP URL copied.");
+              } catch {
+                setLinkStatus("Clipboard unavailable. Select and copy the project MCP URL above.");
+              }
+            }}>Copy project MCP URL</button>
+            <p><a href="https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt">ChatGPT connector setup</a></p>
+          </> : <p>ChatGPT project access becomes available when the workspace operator configures an HTTPS MCP endpoint and OAuth. You can still set up browser capture here.</p>)}
+          {projectClient === "claude-web" && (remoteEndpoint ? <>
+            <p>In Claude's custom connector settings, use this remote server URL:</p>
+            <p><code>{remoteEndpoint}</code></p>
+            <p>Add a request header named <code>Authorization</code>. Enter <code>Bearer</code> followed by a space and the scoped token from this project. Keep the token in the connector settings.</p>
+            <a href="https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp">Claude connector setup</a>
+          </> : <p>A project-scoped HTTPS MCP endpoint must be configured for this workspace's storage before connecting Claude web.</p>)}
+          {linkStatus && <p role="status">{linkStatus}</p>}
+          <h3>Project context</h3>
+          {setupProject.description && <p>{setupProject.description}</p>}
+          {setupProject.instructions && <p>{setupProject.instructions}</p>}
+          <Link to={`/app/projects?open=${setupProject.id}`}>Open project records</Link>
+          {conversations.data.filter(chat => chat.project_id === setupProject.id && !chat.excluded).slice(0, 5).map(chat => (
+            <p key={chat.id}><Link to={`/app/conversations?open=${chat.id}`}>{chat.title}</Link> ({chat.platform})</p>
+          ))}
+          <ProjectProgress projectId={setupProject.id} />
+          {!selfHosted && <ProjectMobileCapture key={setupProject.id} projectId={setupProject.id} onSaved={conversations.reload} />}
+        </> : <p>{projects.error || (projects.loading ? "Loading project access..." : requestedProject ? "This project is unavailable in the selected workspace." : "Select the project you want to connect.")}</p>}
+      </section>}
+      {terminalLogin && <section className="app-section" aria-label="Terminal access">
+        <h2>Connect your terminal</h2>
+        <TerminalAccount email={website?.email ?? session?.user.email} signedIn={Boolean(website || session)} />
+        {storage && <p>Using your saved Personal Supabase storage at <strong>{new URL(storage.url).hostname}</strong>.</p>}
+        <p>Run <code>continuum login</code> using the current Continuum CLI. Choose the projects and permissions to grant this IDE, then paste the credential into the hidden terminal prompt.</p>
+        <button className="button" onClick={() => {
+          open("new");
+          setName("Continuum IDE");
+          setPermissions({ ...defaults, retrieval: true });
+        }}>Continue with this account</button>
+      </section>}
       {setupError && <Notice error>{setupError}</Notice>}
       <div className="notice connection-setup-callout">
         <div>
@@ -428,7 +613,7 @@ function HostedConnections() {
                 Provider
                 <select
                   value={provider}
-                  disabled={selected !== "new"}
+                  disabled={selected !== "new" || projectPreset === "capture"}
                   onChange={(e) => setProvider(e.target.value)}
                 >
                   {providers.map((p) => (
@@ -466,7 +651,7 @@ function HostedConnections() {
                     ["capture_paused", "Pause capture"],
                     ["global_access", "Allow global context outside projects"],
                   ] as const
-                ).map(([key, label]) => (
+                ).filter(([key]) => !projectPreset || key !== "global_access").map(([key, label]) => (
                   <label className="permission-check" key={key}>
                     <input
                       type="checkbox"
@@ -482,6 +667,7 @@ function HostedConnections() {
                   </label>
                 ))}
               </fieldset>
+              {projectPreset === "ide" && <p>Project history includes non-excluded conversations in this project. Enable writing to publish checkpoints and propose memory changes.</p>}
               <label>
                 How far back can this agent read?
                 <select
@@ -505,10 +691,11 @@ function HostedConnections() {
               </label>
               <fieldset>
                 <legend>Project access</legend>
-                {projects.data.map((p) => (
+                {projects.data.filter(p => !projectPreset || p.id === setupProject?.id).map((p) => (
                   <label className="permission-check" key={p.id}>
                     <input
                       type="checkbox"
+                      disabled={Boolean(projectPreset)}
                       checked={permissions.project_ids.includes(p.id)}
                       onChange={(e) =>
                         setPermissions({
@@ -535,7 +722,7 @@ function HostedConnections() {
                     Source-linked memories also require access to their source
                     conversations.
                   </p>
-                  {conversations.data.map((c) => (
+                  {conversations.data.filter(c => !projectPreset || c.project_id === setupProject?.id).map((c) => (
                     <label className="permission-check" key={c.id}>
                       <input
                         type="checkbox"
@@ -608,6 +795,18 @@ function HostedConnections() {
                     }}
                   >
                     Copy token
+                  </button>
+                )}
+                {(terminalLogin || projectPreset === "ide") && storage && issued && (
+                  <button type="button" className="button" onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(formatTerminalCredential(storage, token));
+                      setNotice("Terminal credential copied. Paste it into the hidden Continuum login prompt.");
+                    } catch {
+                      setError("Clipboard unavailable. Use the token and manual storage setup in Tools setup.");
+                    }
+                  }}>
+                    Copy terminal credential
                   </button>
                 )}
                 <div className="modal-actions">
@@ -697,7 +896,7 @@ function HostedConnections() {
                 <hr />
                 <h3>Client setup</h3>
                 <p>
-                  Use Node 22.16 or newer and install the published CLI.
+                  {projectPreset === "capture" ? "Use the browser extension to capture this provider into the selected project. In extension Settings, enable only the intended provider and confirm capture consent." : "Use Node 22.16 or newer and install the published CLI."}
                   For personal storage, configure your own database before
                   login. Enter this scoped token only in the private prompt.
                 </p>
@@ -705,7 +904,7 @@ function HostedConnections() {
                   {'npm install -g "@manicharan.reddy/continuum@0.3.0"\ncontinuum login\ncontinuum diagnose'}
                 </pre>
                 <p>
-                  <Link to="/app/tools?tool=mcp">Tools setup</Link> provides
+                  <Link to={setupProject ? `/app/tools?tool=mcp&project=${setupProject.id}&client=${projectClient}` : "/app/tools?tool=mcp"}>Tools setup</Link> provides
                   project-specific MCP registration commands and a separate
                   video for each setup. Review configuration changes before
                   approving them, then restart your IDE. Browser capture uses

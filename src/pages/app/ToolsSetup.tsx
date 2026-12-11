@@ -199,10 +199,13 @@ const validToolIds = new Set<ToolId>(guides.map((guide) => guide.id));
 
 export function ToolsSetupPage() {
   const projects=useRecords<{id:string;name:string}>('projects');
-  const [project,setProject]=useState('');
-  const [client,setClient]=useState('codex');
-  const selectedProject=projects.data.find(p=>p.id===project)||projects.data[0];
   const [params, setParams] = useSearchParams();
+  const [project,setProject]=useState(() => params.get("project") ?? "");
+  const [client,setClient]=useState(() => {
+    const requested = params.get("client");
+    return requested && ["codex", "cursor", "claude", "kiro"].includes(requested) ? requested : "codex";
+  });
+  const selectedProject=projects.data.find(p=>p.id===project)||(!project ? projects.data[0] : undefined);
   const requested = params.get("tool") as ToolId | null;
   const selectedId =
     requested && validToolIds.has(requested) ? requested : "extension";
@@ -238,6 +241,12 @@ export function ToolsSetupPage() {
           <p><Link to="/help">Watch the setup video and follow the complete guide</Link></p>
           <label>IDE<select aria-label="IDE" value={client} onChange={e=>setClient(e.target.value)}>{['codex','claude','cursor','kiro'].map(x=><option key={x}>{x}</option>)}</select></label>
           <label>Project<select aria-label="Project" value={selectedProject?.id||''} onChange={e=>setProject(e.target.value)}>{projects.data.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+          {personalStorageRequired && selectedProject && (
+            <p><Link className="button secondary" to={`/app/connections?project=${selectedProject.id}`}>Authorize IDE access for this project</Link></p>
+          )}
+          {personalStorageRequired && (
+            <p>With the v0.4 review runtime, run <code>continuum login</code> and use <strong>Copy terminal credential</strong> from your approved project connection. It includes your saved database settings. The published v0.3 CLI uses the manual database setup below.</p>
+          )}
           <pre>{`npm install -g "@manicharan.reddy/continuum@0.3.0"\n${personalStorageRequired?'continuum configure-storage --url <YOUR_PERSONAL_SUPABASE_URL> --key <YOUR_PUBLISHABLE_KEY>\n':''}continuum login\n${selectedProject?`continuum sync bind ${selectedProject.id}\n`:'# Create a project, then bind its UUID before syncing.\n'}${client==='kiro'?'# Kiro MCP command: continuum mcp serve':`continuum mcp on --agents ${client}`}\ncontinuum setup-ide --approve${client==='kiro'?'':` --hooks ${client}`}\ncontinuum diagnose`}</pre>
           <p>Approve configuration changes explicitly, then restart/trust the integration in your IDE. Claude Code must be installed. Kiro MCP registration remains manual; legacy Kiro hooks are unsupported. Personal users must select their own database before login and use a scoped token from it.</p>
           <p><a href="/downloads/continuum-chrome-0.2.5.zip" download>Chrome/Edge extension 0.2.5</a> · <a href="/downloads/continuum-firefox-0.2.5.zip" download>Firefox developer extension 0.2.5</a></p>
