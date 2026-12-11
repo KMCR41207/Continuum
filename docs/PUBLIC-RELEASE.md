@@ -32,3 +32,7 @@ Update: `npm install -g @manicharan.reddy/continuum@latest`, then rerun `continu
 5. Owner approval and license confirmation were received on 4 December 2026; complete npm account verification, then `npm publish --access public` from the staged runtime directory. Never publish from the private application root. No publish/install scripts execute on consumer installation.
 
 Node >=22.16 is required. JavaScript output and shared scripts are portable in design; actual macOS/Linux installation and interactive IDE lifecycle testing remain release gates. The guarded hosted upgrade and explicit Codex/Cursor exchange passed. npm publication and complete public signup/personal-storage onboarding remain pending; see the latest dated verification report.
+
+## v0.4.0 review artifact
+
+Run `node scripts/build-runtime.mjs --version 0.4.0` from the repository root. The versioned runtime goes to `artifacts/npm-runtime-0.4.0`. From that directory run `npm pack --json --ignore-scripts` to create the tarball for offline review. Host and registry release decisions remain separate.
