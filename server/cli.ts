@@ -13,6 +13,7 @@ import { chmod, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, hostname, platform as osPlatform } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
+import { clearLine, cursorTo } from "node:readline";
 import { Writable } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { AgentError, createGateway, type AgentCall } from "./gateway.ts";
@@ -21,6 +22,8 @@ import { findProjectConfig, isExcluded, type ProjectConfig } from "./projectConf
 import { conversationSchema, type ConversationInput } from "../src/lib/memory.ts";
 import { parseExport } from "../src/lib/importParsers.ts";
 import { projectSync } from "./projectSync.ts";
+import { parseTerminalCredential, terminalConnectionsPath, terminalCredentialPrefix } from "../src/lib/terminalLogin.ts";
+import type { StorageConnection } from "../src/lib/storageConnection.ts";
 
 export const CLI_PATH = fileURLToPath(import.meta.url);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -34,9 +37,9 @@ export type CliContext = {
   /** Replaced in tests; opens a URL in the user's browser. */
   openUrl: (url: string) => Promise<boolean>;
   /** Replaced in tests; reads one line from the terminal. */
-  prompt: (question: string) => Promise<string>;
+  prompt: (question: string, showMask?: boolean) => Promise<string>;
   /** Builds a gateway for a freshly entered token (login), optionally at a new API URL. */
-  gatewayFor: (token: string, apiUrl?: string) => AgentCall;
+  gatewayFor: (token: string, apiUrl?: string, storage?: StorageConnection) => AgentCall;
   log: (line: string) => void;
   /** Runs an external program (used for `claude mcp …`); replaced in tests. */
   exec: (command: string, args: string[]) => Promise<{ code: number; stdout: string; stderr: string }>;
@@ -254,7 +257,7 @@ export const USAGE = `continuum — Continuum memory from the command line
 Usage: continuum <command> [options]   (add --json for machine-readable output)
 
   status                       Plan, usage, connected agents, queue and last sync
-  login [--conversation UUID] [--api URL] [--app URL]
+  login [--clipboard] [--conversation UUID] [--api URL] [--app URL]
                                Save a scoped token (opens Connections to create one)
   logout                       Revoke this token and remove it from this computer
   diagnose                     Check token presence, validity, and connection health
@@ -300,6 +303,7 @@ Usage: continuum <command> [options]   (add --json for machine-readable output)
   setup-ide --approve [--hooks codex,cursor]  Install project adapters
   projects                     List projects this token can access
   sync bind|start|pull|state|publish|end|flush|evidence  Versioned project synchronization
+  sync bind UUID --refresh-credential  Verify and replace a Supabase project credential
   link list | create [private|approval|public] | join <code>
        | post <link> <message> | read <link> [since] | close <link>
   export <new-file.json>       Export approved memories
@@ -738,19 +742,58 @@ async function login(args: string[], ctx: CliContext) {
   const app = takeOption(args, "--app");
   const conversationId = takeOption(args, "--conversation");
   if (conversationId && !UUID.test(conversationId)) throw new Error("Use the conversation ID from Chat Links.");
-  let token = takeOption(args, "--token") || "";
-  if (api) {config.api_url = new URL(api).toString().replace(/\/$/, "");delete config.supabase_url;delete config.supabase_key;}
+  const tokenArgument = takeOption(args, "--token");
+  let token = tokenArgument || "";
+  const clipboard = takeFlag(args, "--clipboard");
+  if (clipboard && token) throw new Error("Choose either clipboard login or a token argument.");
+  let storage: StorageConnection | undefined;
+  if (api) {
+    config.api_url = new URL(api).toString().replace(/\/$/, "");
+    config.storage_provider = "supabase";
+    delete config.supabase_url;
+    delete config.supabase_key;
+    delete config.drive_account;
+    delete config.drive_profile;
+  }
   if (app) config.app_url = new URL(app).toString().replace(/\/$/, "");
-  if (!token) {
-    const url = new URL("/app/connections", config.app_url || ctx.env.CONTINUUM_APP_URL || "https://continuum-omega-gold.vercel.app");
+  if (clipboard) {
+    if (osPlatform() !== "win32") throw new Error("Clipboard login is available on Windows. Run continuum login for the hidden prompt.");
+    await ctx.prompt("Click Copy token in Continuum, then return here and press Enter without pasting: ");
+    const copied = await ctx.exec("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "Get-Clipboard -Raw"])
+      .catch(() => null);
+    if (!copied || copied.code !== 0)
+      throw new Error("Could not read the clipboard. Copy the credential in Connections and try again.");
+    token = copied.stdout.trim();
+    if (!TOKEN.test(token) && !token.startsWith(terminalCredentialPrefix))
+      throw new Error("No Continuum credential was found in the clipboard. Run the command first, then click Copy token in Continuum before pressing Enter.");
+  } else if (!token) {
+    const url = new URL(conversationId ? "/app/connections" : terminalConnectionsPath, config.app_url || ctx.env.CONTINUUM_APP_URL || "https://continuum-omega-gold.vercel.app");
     if (conversationId) url.searchParams.set("ide_chat", conversationId);
     const opened = await ctx.openUrl(url.href).catch(() => false);
-    ctx.log(opened ? `Opened ${url}` : `Open this page to create a token: ${url}`);
-    ctx.log(conversationId ? "Approve the prefilled connection in Continuum, click Copy token, then paste here and press Enter." : "Create a connection in Continuum, then paste its token here and press Enter.");
-    token = (await ctx.prompt("Continuum token (hidden): ")).trim();
+    ctx.log(opened ? `Opened ${url}` : `Open this page to approve terminal access: ${url}`);
+    ctx.log(conversationId ? "Approve the prefilled connection in Continuum, click Copy token, then paste here and press Enter." : "Continue with your signed-in account. Approve project access and paste the terminal credential or scoped token here.");
+    if (osPlatform() === "win32") ctx.log("If terminal paste does not work, cancel with Ctrl+C and run continuum login --clipboard. It will tell you when to copy the credential.");
+    for (;;) {
+      token = (await ctx.prompt("Continuum credential (hidden): ", true)).trim();
+      if (TOKEN.test(token) || token.startsWith(terminalCredentialPrefix)) break;
+      ctx.log("No valid credential received. Use Copy token in Continuum and paste at the credential prompt, or press Ctrl+C to cancel.");
+    }
+  }
+  if (!tokenArgument && token.startsWith(terminalCredentialPrefix)) {
+    if (api || ctx.env.CONTINUUM_API_URL || ctx.env.CONTINUUM_SUPABASE_URL ||
+        ctx.env.CONTINUUM_SUPABASE_KEY || ctx.env.CONTINUUM_STORAGE_PROVIDER || ctx.env.CONTINUUM_TOKEN) {
+      throw new Error("This terminal has explicit Continuum destination or token settings. Clear those overrides in this terminal, then run login again to use the browser account.");
+    }
+    ({ storage, token } = parseTerminalCredential(token));
+    config.storage_provider = "supabase";
+    config.supabase_url = storage.url;
+    config.supabase_key = storage.key;
+    delete config.api_url;
+    delete config.drive_account;
+    delete config.drive_profile;
   }
   if (!TOKEN.test(token)) throw new Error("That is not a Continuum token. Tokens start with ctm_ followed by 64 hex characters.");
-  const call = ctx.gatewayFor(token, api ? config.api_url : undefined);
+  const call = ctx.gatewayFor(token, api ? config.api_url : undefined, storage);
   const connection = (await call("test_connection")) as Record<string, unknown>;
   if (conversationId) {
     const rows = await call("get_conversation", { id: conversationId });
@@ -758,16 +801,17 @@ async function login(args: string[], ctx: CliContext) {
       throw new Error("This connection cannot read the selected chat. Check its project and conversation permissions.");
     }
   }
-  await writePrivate(paths.token, `${token}\n`);
-  await writePrivate(paths.config, JSON.stringify(config, null, 2) + "\n");
-  let device = await readDevice(ctx.home);
+  const savedToken = await readToken(ctx.home, {});
+  let device = storage || api || savedToken !== token ? null : await readDevice(ctx.home);
   if (!device) {
     const name = hostname().slice(0, 100) || "computer";
     const platform = osPlatform();
     const registered = (await call("register_device", { name, platform })) as { device_id: string };
     device = { device_id: registered.device_id, name, platform };
-    await writePrivate(paths.device, JSON.stringify(device, null, 2) + "\n");
   }
+  await writePrivate(paths.token, `${token}\n`);
+  await writePrivate(paths.config, JSON.stringify(config, null, 2) + "\n");
+  await writePrivate(paths.device, JSON.stringify(device, null, 2) + "\n");
   return { logged_in: true, connection: { id: connection.id, provider: connection.provider }, device_id: device.device_id, token_file: paths.token };
 }
 
@@ -883,11 +927,36 @@ async function openInBrowser(url: string): Promise<boolean> {
     } catch { done(false); }
   });
 }
-async function ask(question: string): Promise<string> {
+async function ask(question: string, showMask = false): Promise<string> {
   process.stderr.write(question);
+  const input = process.stdin;
   const muted = new Writable({ write(_chunk, _encoding, done) { done(); } });
-  const rl = createInterface({ input: process.stdin, output: muted, terminal: Boolean(process.stdin.isTTY), historySize: 0 });
-  try { return await rl.question(""); } finally { rl.close(); process.stderr.write("\n"); }
+  const rl = createInterface({ input, output: muted, terminal: Boolean(input.isTTY), historySize: 0 });
+  const abort = new AbortController();
+  let displayedLength = 0;
+  const reportInput = (_value: string, key?: { name?: string }) => {
+    if (key?.name === "return" || key?.name === "enter") return;
+    const length = rl.line.length;
+    if (length === displayedLength) return;
+    displayedLength = length;
+    cursorTo(process.stderr, 0);
+    clearLine(process.stderr, 0);
+    const feedback = length ? `${"*".repeat(Math.min(8, length))} (${length} entered)` : "";
+    process.stderr.write(question + feedback);
+  };
+  if (showMask && input.isTTY && process.stderr.isTTY) input.on("keypress", reportInput);
+  rl.once("SIGINT", () => abort.abort());
+  rl.once("close", () => abort.abort());
+  try {
+    return await rl.question("", { signal: abort.signal });
+  } catch (error) {
+    if (abort.signal.aborted) throw new Error("Continuum login cancelled.");
+    throw error;
+  } finally {
+    input.off("keypress", reportInput);
+    rl.close();
+    process.stderr.write("\n");
+  }
 }
 
 function toContext(context: AgentCall | Partial<CliContext>): CliContext {
@@ -917,9 +986,18 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env,
   const ctx = toContext({
     call: lazyCall,
     home,
-    env: genv,
-    gatewayFor: (token, apiUrl) => (operation, payload) => {
-      const destination:NodeJS.ProcessEnv={...genv,CONTINUUM_TOKEN:token,...(apiUrl?{CONTINUUM_API_URL:apiUrl}:{})};
+    env: command === "login" ? env : genv,
+    gatewayFor: (token, apiUrl, storage) => (operation, payload) => {
+      if (storage) {
+        return createGateway({
+          CONTINUUM_TOKEN: token,
+          CONTINUUM_SUPABASE_URL: storage.url,
+          CONTINUUM_SUPABASE_KEY: storage.key,
+        })(operation, payload);
+      }
+      const destination: NodeJS.ProcessEnv = apiUrl
+        ? { CONTINUUM_STORAGE_PROVIDER: "supabase", CONTINUUM_API_URL: apiUrl, CONTINUUM_TOKEN: token }
+        : { ...genv, CONTINUUM_TOKEN: token };
       delete destination.CONTINUUM_ROUTING_HOME;
       return createGateway(destination)(operation,payload);
     },

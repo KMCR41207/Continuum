@@ -73,7 +73,7 @@ export function LocalWorkspace() {
           <option value="drive">Google Drive</option>
         </select>
         {provider === "drive" && <p>Connect the existing Continuum Desktop client first with <code>continuum drive connect --client-file PRIVATE_JSON</code>.</p>}
-        <p>Run this command for a project already bound to the selected provider.</p>
+        <p>Run this command in your terminal for a project you already set up. Replace <code>PROJECT_UUID</code> with the project ID Continuum returned.</p>
         <pre>
           <code>{`continuum ${provider === "drive" ? "drive" : "storage"} bridge --project PROJECT_UUID --origin ${window.location.origin} --approve`}</code>
         </pre>
@@ -88,6 +88,7 @@ export function LocalWorkspace() {
         </label>
         <label>
           Pairing code
+          <small className="small-text">Paste the one-use code printed by the bridge command. It gives this browser access to the runtime on this computer. Keep the terminal running.</small>
           <input name="code" type="password" autoComplete="off" required />
         </label>
         <label>

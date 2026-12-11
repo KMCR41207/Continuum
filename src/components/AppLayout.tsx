@@ -6,7 +6,7 @@ import {
   useContext,
   Suspense,
 } from "react";
-import { NavLink, Navigate, Outlet, useNavigate } from "react-router-dom";
+import { NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard,
   Layers,
@@ -31,6 +31,7 @@ import {runtimeSelected,runtimeBackend} from '../lib/runtimeBackend';
 import { configured, db, personalStorageRequired, accountDb } from "../lib/supabase";
 import { StorageAccountGate } from "./PersonalStorageGate";
 import { selfHosted } from "../lib/localBackend";
+import { projectConnectionId } from "../lib/terminalLogin";
 import { errorMessage } from "../lib/api";
 import type { Workspace } from "../lib/types";
 const WorkspaceContext = createContext<{
@@ -50,6 +51,7 @@ function WorkspaceLayout() {
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
+  const { pathname, search } = useLocation();
   const reload = useCallback(async () => {
     if (!session) return;
     setError("");
@@ -105,7 +107,10 @@ function WorkspaceLayout() {
       </div>
     );
   if (authError) return <><Notice error>{authError}</Notice>{runtimeSelected()&&<ActionLink to="/local">Reconnect selected runtime</ActionLink>}</>;
-  if (!session) return <Navigate to="/signin" replace />;
+  if (!session) {
+    const projectId = pathname === "/app/connections" && projectConnectionId(search);
+    return <Navigate to={projectId ? `/signin?project=${projectId}` : "/signin"} replace />;
+  }
   if (fetching)
     return (
       <div className="loading-page" role="status">

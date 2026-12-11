@@ -1,4 +1,8 @@
 import { useState, type FormEvent } from "react";
+import { useLocation } from "react-router-dom";
+import { useWebsiteAccount } from "../components/PersonalStorageGate";
+import { TerminalAccount } from "../components/TerminalAccount";
+import { projectConnectionId, terminalConnectionsPath } from "../lib/terminalLogin";
 import { Brand, Notice } from "../components/ui";
 import {
   createStorageClient,
@@ -12,7 +16,10 @@ const migrations = import.meta.glob("../../supabase/migrations/*.sql", {
   import: "default",
 }) as Record<string, () => Promise<string>>;
 
-export function StorageSetup({ accountId }: { accountId: string }) {
+export function StorageSetup({ accountId, accountEmail }: { accountId: string; accountEmail?: string }) {
+  const websiteAccount = useWebsiteAccount();
+  const { search } = useLocation();
+  const terminalLogin = new URLSearchParams(search).get("ide_login") === "1";
   const [saved] = useState(() => readStorageConnection(accountId));
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -99,7 +106,8 @@ export function StorageSetup({ accountId }: { accountId: string }) {
           "Required tables or access policies are missing. Complete all database migrations before connecting.",
         );
       localStorage.setItem(storageKey(accountId), JSON.stringify(connection));
-      window.location.assign("/app");
+      const projectId = projectConnectionId(search);
+      window.location.assign(projectId ? `/app/connections?project=${projectId}` : terminalLogin ? terminalConnectionsPath : "/app");
     } catch (e) {
       const message =
         e instanceof Error ? e.message : "Storage connection failed.";
@@ -128,6 +136,13 @@ export function StorageSetup({ accountId }: { accountId: string }) {
           </p>
         </div>
       </div>
+      {(accountId || terminalLogin) && <section className="app-section" aria-label="Continuum account">
+        <h2>Continuum account</h2>
+        <TerminalAccount email={accountEmail ?? websiteAccount?.email} signedIn={Boolean(accountId)} />
+        {terminalLogin && <p>{saved
+          ? "Your storage settings are saved. Sign in to your personal database below to finish approving terminal access."
+          : "This account has no personal storage saved in this browser. Switch to the account you already set up, or connect storage once below."}</p>}
+      </section>}
       <section className="app-section" aria-label="Storage choices">
         <h2>Choose where your memory lives.</h2>
         <p>Your projects, conversations and memories belong to you. Choose how Continuum stores and synchronizes your data.</p>

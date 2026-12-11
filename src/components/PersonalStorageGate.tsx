@@ -1,11 +1,16 @@
-import { lazy, useEffect, useState, type ReactNode } from "react";
-import { Navigate } from "react-router-dom";
+import { createContext, lazy, useContext, useEffect, useState, type ReactNode } from "react";
+import { Navigate, useLocation } from "react-router-dom";
 import { AuthProvider, useAuth } from "../lib/AuthContext";
 import {
   createStorageClient,
   readStorageConnection,
   selectStorageClient,
 } from "../lib/personalStorage";
+import { projectConnectionId, terminalSignInPath } from "../lib/terminalLogin";
+
+const WebsiteAccount = createContext<{ id: string; email?: string } | null>(null);
+export const useWebsiteAccount = () => useContext(WebsiteAccount);
+
 const StorageSetup = lazy(() =>
   import("../pages/StorageSetup").then((module) => ({
     default: module.StorageSetup,
@@ -53,17 +58,21 @@ function StorageSession({
 
 export function StorageAccountGate({ children }: { children: ReactNode }) {
   const { session, loading } = useAuth();
+  const { search } = useLocation();
   if (loading) return <p role="status">Restoring your Continuum account…</p>;
-  if (!session) return <Navigate to="/signin" replace />;
+  const projectId = projectConnectionId(search);
+  if (!session) return <Navigate to={projectId ? `/signin?project=${projectId}` : new URLSearchParams(search).get("ide_login") === "1" ? terminalSignInPath : "/signin"} replace />;
   return (
-    <PersonalStorageGate key={session.user.id} accountId={session.user.id}>
-      {children}
-    </PersonalStorageGate>
+    <WebsiteAccount.Provider value={session.user}>
+      <PersonalStorageGate key={session.user.id} accountId={session.user.id}>
+        {children}
+      </PersonalStorageGate>
+    </WebsiteAccount.Provider>
   );
 }
 
 export function StorageSetupPage() {
   const { session, loading } = useAuth();
   if (loading) return <p role="status">Restoring your account…</p>;
-  return <StorageSetup accountId={session?.user.id??''} />;
+  return <StorageSetup key={session?.user.id ?? 'guest'} accountId={session?.user.id??''} accountEmail={session?.user.email} />;
 }

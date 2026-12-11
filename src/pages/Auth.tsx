@@ -1,11 +1,12 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight, LockKeyhole } from "lucide-react";
 import { Brand, Notice, TextLink } from "../components/ui";
 import { configured, accountDb as db } from "../lib/supabase";
 import { useAuth } from "../lib/AuthContext";
 import { errorMessage } from "../lib/api";
 import { hasOAuthError, loadSocialProviders, socialOAuthRequest, type SocialProvider, type SocialProviders } from "../lib/socialAuth";
+import { projectConnectionId, terminalConnectionsPath, terminalOAuthReturnKey, terminalSignInPath } from "../lib/terminalLogin";
 import { selfHosted } from "../lib/localBackend";
 export function AuthPage({
   mode,
@@ -20,6 +21,10 @@ export function AuthPage({
   const [providerRetry, setProviderRetry] = useState(0);
   const { session } = useAuth();
   const navigate = useNavigate();
+  const { search } = useLocation();
+  const terminalLogin = new URLSearchParams(search).get("for") === "terminal";
+  const project = projectConnectionId(search);
+  const destination = project ? `/app/connections?project=${project}` : terminalLogin ? terminalConnectionsPath : "/app";
   useEffect(() => {
     if (!configured || selfHosted || !["signin", "signup"].includes(mode)) return;
     const controller = new AbortController();
@@ -31,7 +36,7 @@ export function AuthPage({
     return () => controller.abort();
   }, [mode, providerRetry]);
   if (session && ["signin", "signup"].includes(mode))
-    return <Navigate to="/app" replace />;
+    return <Navigate to={destination} replace />;
   const title = {
     signin: "Pick up where\nyou left off.",
     signup: "A little context.\nA new beginning.",
@@ -64,7 +69,7 @@ export function AuthPage({
           password,
         });
         if (error) throw error;
-        navigate("/app");
+        navigate(destination);
       } else if (mode === "reset") {
         const { error } = await db().auth.resetPasswordForEmail(email, {
           redirectTo: window.location.origin + "/auth/password",
@@ -89,6 +94,10 @@ export function AuthPage({
     setError("");
     try {
       setNotice("");
+      if (project) sessionStorage.setItem("continuum:project-sign-in", project);
+      else sessionStorage.removeItem("continuum:project-sign-in");
+      if (terminalLogin) sessionStorage.setItem(terminalOAuthReturnKey, String(Date.now() + 15 * 60 * 1000));
+      else sessionStorage.removeItem(terminalOAuthReturnKey);
       const { error } = await db().auth.signInWithOAuth(socialOAuthRequest(provider, window.location.origin));
       if (error) throw error;
     } catch (e) {
@@ -254,6 +263,13 @@ export function OAuthCallback() {
   // The shared Supabase client detects the PKCE callback and exchanges its code
   // before AuthProvider's getSession resolves. Do not exchange it twice here.
   const { session, loading, error } = useAuth();
+  const [terminalLogin] = useState(() => Number(sessionStorage.getItem(terminalOAuthReturnKey)) > Date.now());
+  const [project] = useState(() => projectConnectionId("project=" + sessionStorage.getItem("continuum:project-sign-in")));
+  useEffect(() => {
+    if (loading) return;
+    sessionStorage.removeItem(terminalOAuthReturnKey);
+    sessionStorage.removeItem("continuum:project-sign-in");
+  }, [loading]);
   const [retryError, setRetryError] = useState("");
   const [retrying, setRetrying] = useState(false);
   const failed = hasOAuthError(window.location.search, window.location.hash) || Boolean(error);
@@ -262,14 +278,14 @@ export function OAuthCallback() {
     try {
       const { error } = await db().auth.signOut({ scope: "local" });
       if (error) throw error;
-      window.location.replace("/signin");
+      window.location.replace(project ? `/signin?project=${project}` : terminalLogin ? terminalSignInPath : "/signin");
     } catch {
       setRetryError("Unable to clear the previous session. Please try again.");
       setRetrying(false);
     }
   }
   if (loading) return <main className="auth-callback"><p role="status">Finishing sign-in…</p></main>;
-  if (session && !failed) return <Navigate to="/app" replace />;
+  if (session && !failed) return <Navigate to={project ? `/app/connections?project=${project}` : terminalLogin ? terminalConnectionsPath : "/app"} replace />;
   return <main className="auth-callback">
     <Brand />
     <h1>Sign-in wasn’t completed</h1>
