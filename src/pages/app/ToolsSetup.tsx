@@ -201,6 +201,7 @@ export function ToolsSetupPage() {
   const projects=useRecords<{id:string;name:string}>('projects');
   const [params, setParams] = useSearchParams();
   const [project,setProject]=useState(() => params.get("project") ?? "");
+  const [allowRuntimeWrite, setAllowRuntimeWrite] = useState(false);
   const [client,setClient]=useState(() => {
     const requested = params.get("client");
     return requested && ["codex", "cursor", "claude", "kiro"].includes(requested) ? requested : "codex";
@@ -218,7 +219,39 @@ export function ToolsSetupPage() {
 
   if(runtimeSelected()){
     const pair=readRuntimePair();
-    return <><div className="page-header"><div><h1>Tools setup</h1><p>Connect tools to the selected {pair?.provider} project.</p></div></div><section className="app-section"><h2>Runtime CLI and IDE setup</h2><p>Use a matching v0.4 source runtime. Published npm 0.3.0 and the older download ZIPs do not include these Local/Drive features. No hosted login or Personal Supabase key is required.</p><label htmlFor="runtime-ide">IDE</label><select id="runtime-ide" value={client} onChange={e=>setClient(e.target.value)}>{['codex','cursor','claude','kiro'].map(name=><option key={name}>{name}</option>)}</select><pre><code>{`continuum sync bind ${pair?.project_id}\n${client==='kiro'?'# Register continuum mcp serve manually in Kiro':`continuum mcp on --agents ${client}`}\ncontinuum setup-ide --approve${client==='kiro'?'':` --hooks ${client}`}\ncontinuum diagnose`}</code></pre><p>Restart and trust the IDE integration. Hooks require support from the installed client; explicit MCP calls remain the fallback. Actual automatic IDE acceptance is still pending.</p></section><section className="app-section"><h2>Browser extension pairing</h2><ol><li>Build/load the matching source extension. Firefox installation is temporary until signed.</li><li>Open extension Settings and copy its displayed extension origin.</li><li>Start <code>continuum {pair?.provider==='drive'?'drive':'storage'} bridge --project {pair?.project_id} --origin EXACT_EXTENSION_ORIGIN --capture --approve</code>.</li><li>Enter the runtime address and one-use code in extension Settings. Pair the selected provider.</li><li>Review captured data, destination and providers; explicitly opt in. Capture remains OFF before consent.</li><li>Capture an authorized conversation, then retrieve the same ID through MCP. Keep the runtime running.</li></ol><p>The existing setup videos demonstrate the older hosted flow, not verified Local/Drive setup.</p><Link to="/app/storage">View storage status</Link></section></>;
+    if (!pair) return <Link to="/app/storage">Pair your storage to set up tools</Link>;
+    const requestedProject = params.get("project");
+    if (requestedProject && requestedProject !== pair.project_id) return <section className="app-section">
+      <h1>Connect the requested project</h1>
+      <p role="alert">This browser is paired with a different project. Pair the requested project before setting up an IDE.</p>
+      <Link to="/app/storage">Open storage setup</Link>
+    </section>;
+    return <>
+      <div className="page-header"><div><h1>Tools setup</h1><p>Connect tools to the selected {pair.provider} project.</p></div></div>
+      <section className="app-section">
+        <h2>Runtime CLI and IDE setup</h2>
+        <p>Use the v0.4 source runtime on the paired computer. Each IDE receives its own project credential.</p>
+        <label htmlFor="runtime-ide">IDE</label>
+        <select id="runtime-ide" value={client} onChange={event => { setClient(event.target.value); setAllowRuntimeWrite(false); }}>
+          {["codex", "cursor", "claude", "kiro"].map(name => <option key={name}>{name}</option>)}
+        </select>
+        <label><input type="checkbox" checked={allowRuntimeWrite} onChange={event => setAllowRuntimeWrite(event.target.checked)} /> Allow this IDE to publish project updates</label>
+        <pre><code>{`continuum sync bind ${pair.project_id} --ide ${client} --provider ${pair.provider} --approve${allowRuntimeWrite ? " --write" : ""}\ncontinuum mcp on --ide ${client}\ncontinuum setup-ide --approve --ide ${client}${client === "kiro" ? "" : ` --hooks ${client}`}\ncontinuum sync pull --ide ${client}`}</code></pre>
+        <p>Restart the IDE and review its trust prompt. In Kiro, open <strong>MCP Servers</strong>, select <strong>Enable MCP</strong> if shown, and check that <strong>continuum-project</strong> appears before using the tools.</p>
+      </section>
+      <section className="app-section">
+        <h2>Browser extension pairing</h2>
+        <ol>
+          <li>Build and load the matching source extension. Firefox installation is temporary until signed.</li>
+          <li>Open extension Settings and copy its displayed extension origin.</li>
+          <li>Start <code>continuum {pair.provider === "drive" ? "drive" : "storage"} bridge --project {pair.project_id} --origin EXACT_EXTENSION_ORIGIN --capture --approve</code>.</li>
+          <li>Enter the runtime address and one-use code in extension Settings. Pair the selected provider.</li>
+          <li>Review the data, destination and providers, then approve capture.</li>
+          <li>Capture an authorized conversation and use its ID to retrieve it through MCP. Keep the runtime running.</li>
+        </ol>
+        <Link to="/app/storage">View storage status</Link>
+      </section>
+    </>;
   }
 
   return (
@@ -242,13 +275,17 @@ export function ToolsSetupPage() {
           <label>IDE<select aria-label="IDE" value={client} onChange={e=>setClient(e.target.value)}>{['codex','claude','cursor','kiro'].map(x=><option key={x}>{x}</option>)}</select></label>
           <label>Project<select aria-label="Project" value={selectedProject?.id||''} onChange={e=>setProject(e.target.value)}>{projects.data.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
           {personalStorageRequired && selectedProject && (
-            <p><Link className="button secondary" to={`/app/connections?project=${selectedProject.id}`}>Authorize IDE access for this project</Link></p>
+            <p><Link className="button secondary" to={`/app/connections?project=${selectedProject.id}&client=${client}`}>Authorize IDE access for this project</Link></p>
           )}
-          {personalStorageRequired && (
-            <p>With the v0.4 review runtime, run <code>continuum login</code> and use <strong>Copy terminal credential</strong> from your approved project connection. It includes your saved database settings. The published v0.3 CLI uses the manual database setup below.</p>
+          {personalStorageRequired && selectedProject && (
+            <>
+              <p>With the v0.4 review runtime, create a separate credential for this IDE. Use <strong>Copy terminal credential</strong> and paste it into the hidden login prompt.</p>
+              <pre>{`continuum login --ide ${client} --project ${selectedProject.id}\ncontinuum sync bind ${selectedProject.id} --ide ${client}\ncontinuum mcp on --ide ${client}\ncontinuum setup-ide --approve --ide ${client}${client === "kiro" ? "" : ` --hooks ${client}`}\ncontinuum sync pull --ide ${client}`}</pre>
+              <h3>Published v0.3 setup</h3>
+            </>
           )}
           <pre>{`npm install -g "@manicharan.reddy/continuum@0.3.0"\n${personalStorageRequired?'continuum configure-storage --url <YOUR_PERSONAL_SUPABASE_URL> --key <YOUR_PUBLISHABLE_KEY>\n':''}continuum login\n${selectedProject?`continuum sync bind ${selectedProject.id}\n`:'# Create a project, then bind its UUID before syncing.\n'}${client==='kiro'?'# Kiro MCP command: continuum mcp serve':`continuum mcp on --agents ${client}`}\ncontinuum setup-ide --approve${client==='kiro'?'':` --hooks ${client}`}\ncontinuum diagnose`}</pre>
-          <p>Approve configuration changes explicitly, then restart/trust the integration in your IDE. Claude Code must be installed. Kiro MCP registration remains manual; legacy Kiro hooks are unsupported. Personal users must select their own database before login and use a scoped token from it.</p>
+          <p>Approve configuration changes explicitly, then restart and trust the integration in your IDE. Claude Code must be installed. In Kiro, select <strong>Enable MCP</strong> in <strong>MCP Servers</strong> if shown and check for <strong>continuum-project</strong>. Personal users must select their own database before login and use a scoped token from it.</p>
           <p><a href="/downloads/continuum-chrome-0.2.5.zip" download>Chrome/Edge extension 0.2.5</a> · <a href="/downloads/continuum-firefox-0.2.5.zip" download>Firefox developer extension 0.2.5</a></p>
           <p>Extract the Chrome ZIP, enable Developer mode in Extensions, and Load unpacked. Unsigned Firefox packages support temporary developer installation only; permanent distribution needs Mozilla signing. Configure your own destination/token in Settings.</p>
           <p>Update: <code>npm install -g "@manicharan.reddy/continuum@latest"</code>. Remove adapters and hooks with <code>continuum setup-ide --approve --remove --hooks codex,cursor</code>, remove MCP entries with <code>continuum mcp off --agents codex,cursor</code>, log out, then <code>npm uninstall -g "@manicharan.reddy/continuum"</code>. Use only the clients you previously configured.</p>

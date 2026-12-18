@@ -85,10 +85,27 @@ The durable project setup link opens **Connections** in the signed-in workspace.
 
 1. Sign in to Continuum and connect the Personal Supabase database from **Storage**. Open or create the project that the tools should use.
 2. Choose **Connections → Project setup link**, select the project, then select the IDE and choose **Set up IDE access**. Enable **Memory writing** only if the IDE should publish progress or propose memories. Approve the scope and create the credential.
-3. In the IDE's project folder, run `continuum login`. With the v0.4 review runtime, copy the **terminal credential** from the same project connection and paste it into the hidden prompt. It includes the saved Supabase URL and publishable key. On Windows, `continuum login --clipboard` accepts it after you copy it. With the published v0.3 CLI, run `continuum configure-storage --url <SUPABASE_URL> --key <PUBLISHABLE_KEY>` before login and use **Copy token** instead.
-4. Run `continuum sync bind <PROJECT_UUID>`, then use the selected IDE commands in **Tools setup**. For Codex, Cursor and Claude Code, run `continuum mcp on --agents <codex|cursor|claude>`. In Kiro, register `continuum mcp serve` manually. Restart the IDE and run `continuum diagnose` and `continuum sync pull` to verify retrieval. For a client using supported hooks, approve the generated hook settings after reviewing them.
+3. With the updated v0.4 source runtime, run `continuum login --ide <codex|cursor|claude|kiro> --project <PROJECT_UUID>` in the project folder. Copy the **terminal credential** from the approved connection and paste it into the hidden prompt. It includes the saved Supabase URL and publishable key. To use the Windows clipboard prompt, add `--clipboard` after copying the credential in Continuum as prompted. The published v0.3 CLI uses the shared login and manual database configuration.
+4. Run `continuum sync bind <PROJECT_UUID> --ide <IDE>` and `continuum mcp on --ide <IDE>` using the IDE-specific commands in **Tools setup**. Restart the IDE and run `continuum sync pull --ide <IDE>` to verify retrieval. Review and trust supported hook settings in the IDE. A new credential for an existing binding may require `--refresh-credential` on the bind command.
 
-Share the same project setup link with each supported client. Create a separate credential for clients using separate devices or OS accounts when you want independent revocation. IDEs configured by the hosted CLI under the same OS account currently inherit the same saved login and project binding. The link itself does not carry credentials or grant access. Local SQLite setup remains device-bound. For a Drive project on another device, authorize the same Google account on that device and use `continuum drive join --project <PROJECT_UUID> --approve` after the originating device has confirmed its first cloud checkpoint.
+Share the same setup link with each client. The updated runtime keeps a private credential and one active project binding per IDE on the same OS account. The project link carries the project ID only. Commands without `--ide` continue to use the legacy login.
+
+### Local SQLite and Google Drive to your IDE
+
+From **Tools setup** in the paired workspace, choose the IDE and run its bind command on the runtime computer. Use `--provider local` or `--provider drive` to match the existing project storage. Approve the binding, and add `--write` only for an IDE that should publish:
+
+```sh
+continuum sync bind <PROJECT_UUID> --provider local --ide kiro --approve --write
+continuum sync pull --ide kiro
+```
+
+Run `continuum mcp on --ide <IDE>` to register the scoped MCP server. In Kiro, open **MCP Servers** and select **Enable MCP** if prompted. Confirm the `continuum-project` server appears, then use explicit sync commands. `continuum mcp off --ide kiro` removes this registration and preserves pre-existing servers. [Kiro MCP configuration](https://kiro.dev/docs/mcp/configuration/)
+
+Codex, Cursor and Claude Code can use the optional profile-specific hook setup. The IDE uses the existing runtime's storage. A mismatched provider is rejected. No hosted login is needed for SQLite. For Drive on another device, authorize the same Google account, run `continuum drive join --project <PROJECT_UUID> --approve` after the first cloud checkpoint is confirmed, then approve that device's IDE binding.
+
+When testing with a specific Google account, pass `--account-email <EMAIL>` to `continuum drive connect`. Continuum checks the account returned by Google before saving the profile.
+
+Run `continuum logout --ide kiro` to revoke that IDE's selected Local or Drive project credential. Other IDEs retain access. Saved data and writes already queued in the shared Drive cache remain. Run the bind command again to issue a fresh credential for that IDE.
 
 Run the HTTP MCP service behind HTTPS on an approved staging origin. Set `MCP_ENABLE_PROJECT_LINKS=true` and allow that hostname in `MCP_ALLOWED_HOSTS`. Configure `CONTINUUM_SUPABASE_URL` and `CONTINUUM_SUPABASE_KEY` for the staging workspace's Supabase project and its publishable key. Each service instance uses one configured Supabase database. The website displays the endpoint only when its `VITE_REMOTE_MCP_DATABASE_ORIGIN` matches the user's connected Personal Supabase origin. Set `VITE_REMOTE_MCP_ORIGIN` to the public HTTPS origin.
 

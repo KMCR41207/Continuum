@@ -374,8 +374,11 @@ test("project setup links prefill only that project and keep capture approvals s
   await copyLink.click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(expectedLink);
   await page.goto(`/app/tools?tool=mcp&project=${project}`);
+  await page.getByRole("combobox", { name: "IDE", exact: true }).selectOption("cursor");
+  await expect(page.getByText(`continuum login --ide cursor --project ${project}`, { exact: false })).toBeVisible();
   await page.getByRole("link", { name: "Authorize IDE access for this project" }).click();
   await expect(page).toHaveURL(url => url.pathname === "/app/connections" && url.searchParams.get("project") === project);
+  await expect(page.getByRole("combobox", { name: "Agent or IDE" })).toHaveValue("cursor");
   await page.getByText("Import chat from phone", { exact: true }).click();
   await page.getByRole("combobox", { name: "Source", exact: true }).selectOption("Claude");
   await page.getByLabel("Title", { exact: true }).fill("From phone");

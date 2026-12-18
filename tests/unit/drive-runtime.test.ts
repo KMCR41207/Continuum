@@ -10,6 +10,7 @@ import {driveCachePath} from '../../server/driveRuntime';
 import {bindStorage} from '../../server/storageBindings';
 import {createGateway} from '../../server/gateway';
 import {runCommand,gatewayEnv} from '../../server/cli';
+import {createIdeProjectGateway,ideProfileHome} from '../../server/ideProfiles';
 const dirs:string[]=[];
 afterEach(()=>{vi.restoreAllMocks();for(const dir of dirs.splice(0))rmSync(dir,{recursive:true,force:true});});
 function setup(){
@@ -51,4 +52,32 @@ it('joins only a project discovered in the authorized account and preserves exis
  await expect(runCommand(['drive','join','--project',randomUUID(),'--approve'],ctx)).rejects.toThrow(/not found/);
  expect(await runCommand(['drive','join','--project',project_id,'--approve'],ctx)).toMatchObject({configured:true,project_id});
  await expect(runCommand(['drive','join','--project',project_id,'--approve'],ctx)).rejects.toThrow(/already has canonical/);
+});
+
+it('binds separate IDEs to the authorized Drive cache and flushes a queued update without duplicating it', async () => {
+ const {home,upload}=setup();
+ const {project_id}=await runCommand(['configure-storage','--provider','drive','--approve'],{home,cwd:home,env:{}}) as {project_id:string};
+ const writerHome=ideProfileHome(home,'kiro'),readerHome=ideProfileHome(home,'cursor');
+ const bind=['sync','bind',project_id,'--provider','drive','--approve'];
+ const context={installHome:home,cwd:home,env:{}};
+ await expect(runCommand(['sync','bind',project_id,'--provider','local','--approve'],{...context,home:writerHome,ide:'kiro'}))
+   .rejects.toThrow(/not bound/);
+ await runCommand([...bind,'--write'],{...context,home:writerHome,ide:'kiro'});
+ await runCommand(bind,{...context,home:readerHome,ide:'cursor'});
+ const writer=createIdeProjectGateway(writerHome,home,'kiro',{});
+ const reader=createIdeProjectGateway(readerHome,home,'cursor',{});
+ const session_id=randomUUID();
+ await expect(reader('start_session',{session_id})).rejects.toThrow(/writing/i);
+ expect(await writer('start_session',{session_id})).toMatchObject({cloud_persisted:true});
+ const checkpoint={session_id,idempotency_key:randomUUID(),base_revision:0,progress:{summary:'Drive IDE checkpoint'}};
+ upload.mockRejectedValueOnce(Error('offline'));
+ expect(await writer('publish_progress',checkpoint)).toMatchObject({revision:1,cloud_persisted:false,pending_remote:true});
+ expect(await writer('publish_progress',checkpoint)).toMatchObject({revision:1,duplicate:true,pending_remote:true});
+ await expect(runCommand(['logout'],{...context,home:writerHome,ide:'kiro'})).resolves.toMatchObject({revoked:true});
+ await expect(writer('get_project_state')).rejects.toThrow(/bind a project/i);
+ const afterBackoff = Date.now() + 2_000;
+ vi.spyOn(Date, 'now').mockReturnValue(afterBackoff);
+ expect(await reader('get_project_state')).toMatchObject({revision:1,updates:[{payload:{summary:'Drive IDE checkpoint'}}],sync_status:{pending:0}});
+ expect(upload).toHaveBeenCalledTimes(3);
+ await expect(reader('get_project_state',{project_id:randomUUID()})).rejects.toThrow(/permission denied/i);
 });

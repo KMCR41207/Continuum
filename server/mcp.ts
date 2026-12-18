@@ -17,7 +17,7 @@ export type ToolMetadata = (readOnly: boolean) => Record<string, unknown>;
 export function createMemoryServer(call: AgentCall, projectOnly = false, toolMetadata?: ToolMetadata) {
   const server = new McpServer({ name: "continuum-memory", version: "0.2.0" });
   registerConversationTool(server, call, toolMetadata);
-  registerProjectTools(server, call, toolMetadata);
+  registerProjectTools(server, call, toolMetadata, projectOnly);
   const project_id = z.uuid().optional();
   const page = {
     project_id,
@@ -80,7 +80,7 @@ export function createMemoryServer(call: AgentCall, projectOnly = false, toolMet
     {
       name: "test_connection",
       description:
-        "Validate this scoped credential and report current permissions.",
+        "Validate this scoped credential and report current permissions and selected project when available.",
       schema: {},
     },
     {

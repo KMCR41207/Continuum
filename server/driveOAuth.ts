@@ -16,7 +16,10 @@ export class DriveOAuth{
  private profile:string;
  private fetcher:typeof fetch;
  constructor(store:CredentialStore,profile:string,fetcher:typeof fetch=fetch){this.store=store;this.profile=profile;this.fetcher=fetcher;}
- async authorize(client:DriveClient,open:(url:string)=>Promise<boolean>,expectedAccount?:string){
+ async authorize(client:DriveClient,open:(url:string)=>Promise<boolean>,expectedAccount?:string,expectedEmail?:string){
+  const requestedEmail = expectedEmail?.trim().toLowerCase();
+  if (expectedEmail !== undefined && (!requestedEmail || requestedEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(requestedEmail)))
+   throw Error('Provide a valid Google account email');
   const state=randomBytes(32).toString('base64url'),verifier=randomBytes(48).toString('base64url');
   let accept:(code:string)=>void=()=>{},decline:(e:Error)=>void=()=>{};
   const code=new Promise<string>((resolve,reject)=>{accept=resolve;decline=reject;});
@@ -42,9 +45,14 @@ export class DriveOAuth{
    if(!await open(url.href))throw Error('Unable to open system browser');
    const result=await this.token({grant_type:'authorization_code',code:await code,redirect_uri:redirect,code_verifier:verifier,client_id:client.client_id,client_secret:client.client_secret});
    if(typeof result.refresh_token!=='string'||!result.refresh_token||typeof result.scope!=='string'||result.scope.split(' ').some((s:string)=>s!==driveScope))throw Error('Offline app-data authorization was not granted');
-   const response=await this.fetcher('https://www.googleapis.com/drive/v3/about?fields=user(permissionId)',{headers:{Authorization:`Bearer ${result.access_token}`},redirect:'error',signal:AbortSignal.timeout(15000)});
+   const fields = requestedEmail ? 'user(permissionId,emailAddress)' : 'user(permissionId)';
+   const about = new URL('https://www.googleapis.com/drive/v3/about');
+   about.searchParams.set('fields', fields);
+   const response=await this.fetcher(about,{headers:{Authorization:`Bearer ${result.access_token}`},redirect:'error',signal:AbortSignal.timeout(15000)});
    const account=await response.json();if(!response.ok||typeof account.user?.permissionId!=='string')throw Error('Unable to verify the Drive account');
    if(expectedAccount&&account.user.permissionId!==expectedAccount)throw Error('Different Google account selected. Use a separate profile; existing project credentials were preserved.');
+   if (requestedEmail && (typeof account.user.emailAddress !== 'string' || account.user.emailAddress.toLowerCase() !== requestedEmail))
+    throw Error('Google Drive did not verify the requested Google account. Select that account and try again.');
    const tokens:Tokens={access_token:result.access_token,refresh_token:result.refresh_token,expires_at:Date.now()+result.expires_in*1000,account_id:account.user.permissionId,client,scope:driveScope};
    await this.store.set(this.profile,JSON.stringify(tokens));
    return {connected:true,account_id:tokens.account_id,scope:driveScope};

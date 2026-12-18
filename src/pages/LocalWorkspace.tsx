@@ -88,9 +88,9 @@ export function LocalWorkspace() {
         </label>
         <label>
           Pairing code
-          <small className="small-text">Paste the one-use code printed by the bridge command. It gives this browser access to the runtime on this computer. Keep the terminal running.</small>
-          <input name="code" type="password" autoComplete="off" required />
+          <input name="code" type="password" autoComplete="off" aria-describedby="runtime-pairing-help" required />
         </label>
+        <p id="runtime-pairing-help" className="small-text">Paste the one-use code printed by the bridge command. It gives this browser access to the runtime on this computer. Keep the terminal running.</p>
         <label>
           <input name="remember" type="checkbox" />
           Remember this browser

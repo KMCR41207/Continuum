@@ -14,6 +14,9 @@ it("Cursor conversation and session events resolve to the same private queue lab
   expect(run({session_id:"same-session"})).toBe(run({conversation_id:"same-session"}));
   expect(run({session_id:"same-session"})).not.toBe(run({conversation_id:"different-session"}));
   const event=(name:string)=>JSON.parse(execFileSync(process.execPath,[join(root,"scripts/hook.mjs"),"cursor",name],{input:'{}',encoding:"utf8",windowsHide:true}));
+  const scoped=JSON.parse(execFileSync(process.execPath,[join(root,"scripts/hook.mjs"),"cursor","SessionStart","--ide"],{input:'{}',encoding:"utf8",windowsHide:true}));
+  const payload = JSON.parse(scoped.additional_context.slice(scoped.additional_context.indexOf("{")));
+  expect(JSON.parse(payload.result).argv.slice(-2)).toEqual(["--ide", "cursor"]);
   expect(event("UserPromptSubmit")).toEqual({continue:true});
   expect(event("flush")).toEqual({});
  } finally {

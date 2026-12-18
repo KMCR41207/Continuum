@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 if (!process.env.CONTINUUM_SYNC_HOOK_ACTIVE) {
-  const [agent = "manual", event = "pull"] = process.argv.slice(2);
+  const [agent = "manual", event = "pull", scoped] = process.argv.slice(2);
   if (!["manual", "codex", "claude", "cursor", "kiro"].includes(agent))
     process.exit(1);
   // Use only the documented session identity, never transcript paths or message text.
@@ -48,6 +48,7 @@ if (!process.env.CONTINUUM_SYNC_HOOK_ACTIVE) {
       event === "flush" ? "flush" : event === "SessionStart" ? "start" : "pull",
       "--agent",
       label,
+      ...(scoped === "--ide" ? ["--ide", agent] : []),
     ],
     {
       cwd: process.cwd(),

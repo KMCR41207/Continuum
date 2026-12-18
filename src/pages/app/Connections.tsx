@@ -135,7 +135,7 @@ function RuntimeConnections() {
       {project.instructions && <p>{project.instructions}</p>}
       <div className="modal-actions">
         <button className="button secondary" onClick={() => void copySetupLink(project.id, setStatus)}>Copy setup link</button>
-        <Link className="button secondary" to="/app/tools?tool=mcp">Connect an AI tool</Link>
+        <Link className="button secondary" to={`/app/tools?tool=mcp&project=${project.id}`}>Connect an AI tool</Link>
       </div>
       {status && <p role="status">{status}</p>}
       <ProjectProgress projectId={project.id} />
@@ -197,7 +197,10 @@ function HostedConnections() {
   const [showSetup, setShowSetup] = useState(false);
   const [linkStatus, setLinkStatus] = useState("");
   const setupProject = projects.data.find(candidate => candidate.id === requestedProject);
-  const [projectClient, setProjectClient] = useState<ProjectClient>("codex");
+  const [projectClient, setProjectClient] = useState<ProjectClient>(() => {
+    const client = params.get("client");
+    return client && Object.hasOwn(projectClients, client) ? client as ProjectClient : "codex";
+  });
   const [projectPreset, setProjectPreset] = useState<"ide" | "capture" | null>(null);
   const terminalLogin = params.get("ide_login") === "1" && !selfHosted;
   const { session } = useAuth();
@@ -454,7 +457,7 @@ function HostedConnections() {
           {!selfHosted && <ProjectMobileCapture key={setupProject.id} projectId={setupProject.id} onSaved={conversations.reload} />}
         </> : <p>{projects.error || (projects.loading ? "Loading project access..." : requestedProject ? "This project is unavailable in the selected workspace." : "Select the project you want to connect.")}</p>}
       </section>}
-      {terminalLogin && <section className="app-section" aria-label="Terminal access">
+      {terminalLogin && !requestedProject && <section className="app-section" aria-label="Terminal access">
         <h2>Connect your terminal</h2>
         <TerminalAccount email={website?.email ?? session?.user.email} signedIn={Boolean(website || session)} />
         {storage && <p>Using your saved Personal Supabase storage at <strong>{new URL(storage.url).hostname}</strong>.</p>}
@@ -797,7 +800,7 @@ function HostedConnections() {
                     Copy token
                   </button>
                 )}
-                {(terminalLogin || projectPreset === "ide") && storage && issued && (
+                {(terminalLogin || (projectPreset === "ide" && projectClient !== "claude-web")) && storage && issued && (
                   <button type="button" className="button" onClick={async () => {
                     try {
                       await navigator.clipboard.writeText(formatTerminalCredential(storage, token));
@@ -895,6 +898,9 @@ function HostedConnections() {
                 )}
                 <hr />
                 <h3>Client setup</h3>
+                {storage && setupProject && projectPreset === "ide" && projectClient !== "claude-web" && (
+                  <p>With the v0.4 review runtime, run <code>{`continuum login --ide ${projectClient} --project ${setupProject.id}`}</code> and paste the terminal credential into the hidden prompt.</p>
+                )}
                 <p>
                   {projectPreset === "capture" ? "Use the browser extension to capture this provider into the selected project. In extension Settings, enable only the intended provider and confirm capture consent." : "Use Node 22.16 or newer and install the published CLI."}
                   For personal storage, configure your own database before
