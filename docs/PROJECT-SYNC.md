@@ -14,6 +14,8 @@ Project links identify UUIDs, not credentials. Every operation revalidates the e
 
 Progress history is append-only for application roles. A project row lock allocates revisions transactionally. Reusing a connection/project idempotency UUID with identical input returns the original acknowledgement; different input is rejected. Stale-base updates are retained with `conflict:true` rather than overwriting newer work. This is conservative conflict detection, not semantic decision merging: even unrelated stale updates require review. The compact state includes the latest ten updates, not a synthesized or authoritative task-state document. Paginate `get_project_updates` to inspect older history.
 
+For a new session or checkpoint, use a generated UUID v4 (for example, Node's `crypto.randomUUID()`). An informal hexadecimal identifier can fail UUID validation. If validation rejects a request before persistence, correct the identifier and submit it again. Once a valid checkpoint request has been sent, retain its idempotency UUID for any retry with the same payload. On 19 December, the signed-in Kiro QA agent encountered malformed UUID validation, corrected its request and persisted revision 4.
+
 ## Setup
 
 Use Node 22+ and the existing authenticated CLI/MCP configuration. From the target repository, with the existing CLI on PATH:
