@@ -24,3 +24,20 @@ it("Cursor conversation and session events resolve to the same private queue lab
   await rm(root,{recursive:true,force:true});
  }
 });
+
+it("Codex SessionEnd flushes queued reports using the scoped CLI", async () => {
+  const root = await mkdtemp(join(tmpdir(), "continuum-hook-end-"));
+  try {
+    await mkdir(join(root, "scripts"));
+    await mkdir(join(root, "server"));
+    await writeFile(join(root, "scripts/hook.mjs"), await readFile(resolve("scripts/project-sync-hook.mjs")));
+    const argsFile = join(root, "args.json");
+    await writeFile(join(root, "server/cli.ts"), `import {writeFileSync} from 'node:fs'; writeFileSync(${JSON.stringify(argsFile)}, JSON.stringify(process.argv.slice(2)));`);
+    const output = JSON.parse(execFileSync(process.execPath, [join(root, "scripts/hook.mjs"), "codex", "SessionEnd", "--ide"], {input: "{}", encoding: "utf8", windowsHide: true}));
+    expect(JSON.parse(await readFile(argsFile, "utf8"))).toEqual(["sync", "flush", "--agent", "codex", "--ide", "codex"]);
+    expect(output).toHaveProperty("systemMessage");
+  } finally {
+    expect(root.startsWith(join(tmpdir(), "continuum-hook-end-"))).toBe(true);
+    await rm(root, { recursive: true, force: true });
+  }
+});

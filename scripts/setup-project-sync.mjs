@@ -110,10 +110,20 @@ for (const agent of hookAgents) {
   for (const event of events) {
     const old = config.hooks[event] || [];
     if (!Array.isArray(old)) throw Error(`Invalid event: ${event}`);
-    const legacyCommand = `${quote(process.execPath)} ${quote(script)} ${agent} ${/stop|end/i.test(event) ? "flush" : event === "sessionStart" ? "SessionStart" : event === "beforeSubmitPrompt" ? "UserPromptSubmit" : event}`;
-    const profileCommand = legacyCommand + " --ide";
-    const command = ide ? profileCommand : legacyCommand;
-    const managed = value => value === legacyCommand || value === profileCommand;
+    const legacyEvent = /stop|end/i.test(event) ? "flush" : event === "sessionStart" ? "SessionStart" : event === "beforeSubmitPrompt" ? "UserPromptSubmit" : event;
+    const shortSessionEnd = agent === "codex" && event === "SessionEnd";
+    const hookEvent = shortSessionEnd ? "SessionEnd" : legacyEvent;
+    const base = `${quote(process.execPath)} ${quote(script)} ${agent}`;
+    const legacyCommand = `${base} ${legacyEvent}`;
+    const currentCommand = `${base} ${hookEvent}`;
+    const command = currentCommand + (ide ? " --ide" : "");
+    const managed = value => [legacyCommand, currentCommand].some(base => value === base || value === base + " --ide");
+    // Codex on Windows evaluates commands in PowerShell. A bare quoted
+    // executable is a string expression, not an invocation.
+    const psQuote = value => `'${value.replaceAll("'", "''")}'`;
+    const commandWindows = agent === "codex" && process.platform === "win32"
+      ? `& ${psQuote(process.execPath)} ${psQuote(script)} ${agent} ${hookEvent}${ide ? " --ide" : ""}`
+      : undefined;
     const filtered=old.flatMap(h=>{
       if(agent==='cursor')return managed(h.command)?[]:[h];
       if(!Array.isArray(h.hooks)||!h.hooks.some(x=>managed(x.command)))return [h];
@@ -126,7 +136,7 @@ for (const agent of hookAgents) {
           ...filtered,
           agent === "cursor"
             ? { command }
-            : { hooks: [{ type: "command", command, timeout: 25 }] },
+            : { hooks: [{ type: "command", command, ...(commandWindows ? {commandWindows} : {}), timeout: shortSessionEnd ? 3 : 25 }] },
         ];
   }
   await mkdir(dirname(file), { recursive: true });

@@ -6,6 +6,7 @@ if (!process.env.CONTINUUM_SYNC_HOOK_ACTIVE) {
   const [agent = "manual", event = "pull", scoped] = process.argv.slice(2);
   if (!["manual", "codex", "claude", "cursor", "kiro"].includes(agent))
     process.exit(1);
+  const flush = event === "flush" || event === "SessionEnd";
   // Use only the documented session identity, never transcript paths or message text.
   let input = "";
   await new Promise((resolve) => {
@@ -45,7 +46,7 @@ if (!process.env.CONTINUUM_SYNC_HOOK_ACTIVE) {
     [
       cli,
       "sync",
-      event === "flush" ? "flush" : event === "SessionStart" ? "start" : "pull",
+      flush ? "flush" : event === "SessionStart" ? "start" : "pull",
       "--agent",
       label,
       ...(scoped === "--ide" ? ["--ide", agent] : []),
@@ -53,7 +54,7 @@ if (!process.env.CONTINUUM_SYNC_HOOK_ACTIVE) {
     {
       cwd: process.cwd(),
       encoding: "utf8",
-      timeout: 20000,
+      timeout: event === "SessionEnd" ? 2000 : 20000,
       maxBuffer: 250000,
       windowsHide: true,
       env: { ...process.env, CONTINUUM_SYNC_HOOK_ACTIVE: "1" },
@@ -66,7 +67,7 @@ if (!process.env.CONTINUUM_SYNC_HOOK_ACTIVE) {
   if (agent === "codex" || agent === "claude") {
     process.stdout.write(
       JSON.stringify(
-        event === "flush"
+        flush
           ? {
               systemMessage:
                 "Checkpoint flush attempted; report only acknowledged progress.",
