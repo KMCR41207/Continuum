@@ -82,3 +82,11 @@ it('initializes and binds through the existing CLI with no hosted account creden
   expect(await runCommand(['sync','start'],{...context,call})).toBeDefined();
   expect(await runCommand(['storage','export','--project',result.project_id],{...context,call})).toMatchObject({ provider:'local' });
 });
+it('guided local setup reuses the only project and requests a selection when more exist', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'continuum-guided-local-')); dirs.push(dir);
+  const { selectLocalSetupProject, setupLocalProject } = await import('../../server/localSetup');
+  const first = await selectLocalSetupProject(dir);
+  expect(await selectLocalSetupProject(dir)).toBe(first);
+  await setupLocalProject(dir, "Second local project");
+  await expect(selectLocalSetupProject(dir)).rejects.toThrow(/Choose an existing Local project/);
+});

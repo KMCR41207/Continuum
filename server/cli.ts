@@ -303,6 +303,7 @@ Usage: continuum <command> [options]   (add --json for machine-readable output)
   storage import-drive-backup --file BACKUP_JSON --approve  Migrate a verified Drive backup to a clean Local runtime
   storage recover-restore --project UUID --approve  Recover an interrupted restore binding
   storage bridge --project UUID --origin ORIGIN --approve  Pair a local browser client
+  storage bridge --setup --origin ORIGIN --approve  Set up or reuse a single Local project
   storage clients|revoke|approve-memory --project UUID [--id ID] [--approve]
   drive connect --client-file PRIVATE_JSON [--profile NAME] [--account-email EMAIL]  Authorize Drive app data
   drive status|disconnect --approve [--profile NAME]  Inspect or revoke Drive access
@@ -520,7 +521,16 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
         if(!project||!takeFlag(args,'--approve'))throw Error('Use --project UUID --approve to recover an unfinished restore');
         return (await import('./restoreRecovery.ts')).recoverLocalRestore(ctx.home,project);
       }
-      const project = takeOption(args, '--project');
+      let project = takeOption(args, '--project');
+      if (action === 'bridge' && takeFlag(args, '--setup')) {
+        if (project) throw Error('Choose either --setup or --project');
+        if (!args.includes('--approve')) throw Error('Approve Local setup and browser pairing with --approve');
+        const originIndex = args.indexOf('--origin');
+        if (originIndex < 0 || !args[originIndex + 1]) throw Error('--origin is required');
+        const { validateBridgeOrigin } = await import('./localBridge.ts');
+        validateBridgeOrigin(args[originIndex + 1]);
+        project = await (await import('./localSetup.ts')).selectLocalSetupProject(ctx.home);
+      }
       const config = await readLocalConfig(ctx.home);
       if (!project || !UUID.test(project)) throw Error('Local storage requires --project UUID');
       const {readBinding}=await import('./storageBindings.ts');

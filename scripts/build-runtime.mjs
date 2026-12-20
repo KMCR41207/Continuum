@@ -26,8 +26,8 @@ await writeFile(join(out,'package.json'),JSON.stringify({name:'@manicharan.reddy
 const readme=await readFile('docs/npm-README.md','utf8');
 const releaseNotes=args.length
  ? readme.replace('Version 0.3.0',`Version ${version}`)
-     .replace('npm install -g @manicharan.reddy/continuum@0.3.0',`npm install -g ./manicharan.reddy-continuum-${version}.tgz`)
-     .replace('## Install and connect','## Install and connect\n\nThis archive is prepared for release review. Install it from the supplied local tarball.')
+     .replace('npm install -g @manicharan.reddy/continuum@0.3.0',`npm install -g @manicharan.reddy/continuum@${version}`)
+     .replace('## Install and connect',`## Local storage setup\n\nInstall the package, then run \`continuum storage bridge --setup --origin https://continuum-omega-gold.vercel.app --approve --write --review\`. Enter the one-use pairing code on the website's Local storage page. Keep the runtime running.\n\n## Install and connect`)
  : readme;
 await writeFile(join(out,'README.md'),releaseNotes);
 await copyFile('LICENSE.md',join(out,'LICENSE.md'));

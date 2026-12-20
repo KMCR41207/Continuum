@@ -1,7 +1,27 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { LocalStorage, localStoragePath } from "./localStorage.ts";
 import { restoreWithRecovery } from "./restoreRecovery.ts";
 import { createGateway } from "./gateway.ts";
+import { readBinding } from "./storageBindings.ts";
+
+export async function selectLocalSetupProject(home: string, name = "Local project") {
+  const path = localStoragePath(home);
+  if (!existsSync(path)) return setupLocalProject(home, name);
+  const storage = new LocalStorage(path);
+  let projects: { id: string; name: string }[];
+  try {
+    projects = storage.database.prepare("SELECT id,name FROM projects ORDER BY name,id").all() as typeof projects;
+  } finally {
+    storage.close();
+  }
+  if (!projects.length) return setupLocalProject(home, name);
+  if (projects.length !== 1)
+    throw Error("Choose an existing Local project with --project UUID: " + projects.map(project => `${project.name} (${project.id})`).join(", "));
+  const binding = readBinding(home, projects[0].id);
+  if (binding?.provider !== "local") throw Error("Local project has no authorized storage binding. Reconnect explicitly.");
+  return projects[0].id;
+}
 
 export async function setupLocalProject(home: string, name: string) {
   const path = localStoragePath(home);
