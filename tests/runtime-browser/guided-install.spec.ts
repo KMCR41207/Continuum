@@ -11,7 +11,7 @@ test("fresh installed runtime guides a new browser through Local setup", async (
   test.skip(!cli, "Set CONTINUUM_TEST_INSTALLED_CLI to a clean installed package's CLI file.");
   const home = await mkdtemp(join(tmpdir(), "continuum-guided-install-"));
   const env = { ...process.env, USERPROFILE: home, CONTINUUM_TOKEN: undefined, CONTINUUM_API_URL: undefined, CONTINUUM_SUPABASE_URL: undefined, CONTINUUM_SUPABASE_KEY: undefined };
-  const child = spawn(process.execPath, [cli!, "storage", "bridge", "--setup", "--origin", "http://127.0.0.1:5177", "--approve", "--write", "--review"], {
+  const child = spawn(process.execPath, [cli!, "storage", "bridge", "--setup", "--origin", "http://127.0.0.1:5177", "--port", "3103", "--approve", "--write", "--review"], {
     cwd: home, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
   });
   let output = "";
@@ -31,6 +31,7 @@ test("fresh installed runtime guides a new browser through Local setup", async (
       });
     });
     const hostedRequests: string[] = [];
+    expect(pairing.url).toBe("http://127.0.0.1:3103");
     page.on("request", request => {
       if (new URL(request.url()).hostname.endsWith(".supabase.co")) hostedRequests.push(request.url());
     });

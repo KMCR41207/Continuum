@@ -110,6 +110,14 @@ function takeFlag(args: string[], name: string): boolean {
   args.splice(index, 1);
   return true;
 }
+function takeBridgePort(args: string[]): number | undefined {
+  const value = takeOption(args, "--port");
+  if (value === undefined) return undefined;
+  const port = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isInteger(port) || port < 1024 || port > 65535)
+    throw Error("--port must be an integer between 1024 and 65535");
+  return port;
+}
 
 // ── MCP client configuration ─────────────────────────────────────────────────
 export const AGENTS = ["claude", "cursor", "codex"] as const;
@@ -302,7 +310,7 @@ Usage: continuum <command> [options]   (add --json for machine-readable output)
   storage restore --file BACKUP_JSON --approve  Restore into a clean local runtime
   storage import-drive-backup --file BACKUP_JSON --approve  Migrate a verified Drive backup to a clean Local runtime
   storage recover-restore --project UUID --approve  Recover an interrupted restore binding
-  storage bridge --project UUID --origin ORIGIN --approve  Pair a local browser client
+  storage bridge --project UUID --origin ORIGIN --approve [--port PORT]  Pair a local browser client
   storage bridge --setup --origin ORIGIN --approve  Set up or reuse a single Local project
   storage clients|revoke|approve-memory --project UUID [--id ID] [--approve]
   drive connect --client-file PRIVATE_JSON [--profile NAME] [--account-email EMAIL]  Authorize Drive app data
@@ -311,7 +319,7 @@ Usage: continuum <command> [options]   (add --json for machine-readable output)
   drive erase --project UUID --confirm UUID --approve  Erase selected Drive project and cache
   drive join --project UUID --approve [--profile NAME]  Pair this device with a Drive project
   drive sync --project UUID  Retry pending Drive events and retrieve changes
-  drive bridge --project UUID --origin ORIGIN --approve [--capture --write --review --manage-queue]  Pair browser/extension with Drive
+  drive bridge --project UUID --origin ORIGIN --approve [--port PORT --capture --write --review --manage-queue]  Pair browser/extension with Drive
   drive review-memory --project UUID --id UUID --status approved|rejected --approve  Owner review
   drive export --project UUID  Export a logical snapshot of the selected Drive cache
   drive backup --project UUID --approve  Export a native Drive event backup
@@ -409,7 +417,7 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
         if(!takeFlag(args,'--approve'))throw Error('Approve this exact client origin with --approve');
         const origin=takeOption(args,'--origin');if(!origin)throw Error('--origin is required');
         const {startLocalBridge}=await import('./localBridge.ts');
-        const bridge=await startLocalBridge({path:driveCachePath(ctx.home,credential.account_id),project,ownerToken:binding.token,origin,provider:'drive',
+        const bridge=await startLocalBridge({path:driveCachePath(ctx.home,credential.account_id),project,ownerToken:binding.token,origin,provider:'drive',port:takeBridgePort(args),
           permissions:{retrieval:true,capture:takeFlag(args,'--capture'),writing:takeFlag(args,'--write'),review:takeFlag(args,'--review'),backup:takeFlag(args,'--backup'),erase:takeFlag(args,'--erase'),clearQueue:takeFlag(args,'--manage-queue')},
           clearQueue:async()=>{
             if((await authorization.credentials()).account_id!==credential.account_id)throw Error('Drive account mismatch');
@@ -522,13 +530,14 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
         return (await import('./restoreRecovery.ts')).recoverLocalRestore(ctx.home,project);
       }
       let project = takeOption(args, '--project');
+      const bridgeOrigin = action === 'bridge' ? takeOption(args, '--origin') : undefined;
+      const bridgePort = action === 'bridge' ? takeBridgePort(args) : undefined;
       if (action === 'bridge' && takeFlag(args, '--setup')) {
         if (project) throw Error('Choose either --setup or --project');
         if (!args.includes('--approve')) throw Error('Approve Local setup and browser pairing with --approve');
-        const originIndex = args.indexOf('--origin');
-        if (originIndex < 0 || !args[originIndex + 1]) throw Error('--origin is required');
+        if (!bridgeOrigin) throw Error('--origin is required');
         const { validateBridgeOrigin } = await import('./localBridge.ts');
-        validateBridgeOrigin(args[originIndex + 1]);
+        validateBridgeOrigin(bridgeOrigin);
         project = await (await import('./localSetup.ts')).selectLocalSetupProject(ctx.home);
       }
       const config = await readLocalConfig(ctx.home);
@@ -550,9 +559,9 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
         await storage.call(token)('get_project_state', { project_id: project });
         if (action === 'bridge') {
           if(!takeFlag(args,'--approve')) throw Error('Approve this client origin and project with --approve');
-          const origin=takeOption(args,'--origin');if(!origin)throw Error('--origin is required');
+          const origin=bridgeOrigin;if(!origin)throw Error('--origin is required');
           const {startLocalBridge}=await import('./localBridge.ts');
-          const bridge=await startLocalBridge({path:localStoragePath(ctx.home),project,ownerToken:token,origin,permissions:{retrieval:true,capture:takeFlag(args,'--capture'),writing:takeFlag(args,'--write'),review:takeFlag(args,'--review'),backup:takeFlag(args,'--backup'),erase:takeFlag(args,'--erase')},erase:async confirmation=>{const {eraseLocalProject,forgetDestination}=await import('./storagePrivacy.ts');const active=new LocalStorage(localStoragePath(ctx.home));try{const result=eraseLocalProject(active,project,confirmation);await forgetDestination(ctx.home,token,{CONTINUUM_STORAGE_PROVIDER:'local'});return result;}finally{active.close();}}});
+          const bridge=await startLocalBridge({path:localStoragePath(ctx.home),project,ownerToken:token,origin,port:bridgePort,permissions:{retrieval:true,capture:takeFlag(args,'--capture'),writing:takeFlag(args,'--write'),review:takeFlag(args,'--review'),backup:takeFlag(args,'--backup'),erase:takeFlag(args,'--erase')},erase:async confirmation=>{const {eraseLocalProject,forgetDestination}=await import('./storagePrivacy.ts');const active=new LocalStorage(localStoragePath(ctx.home));try{const result=eraseLocalProject(active,project,confirmation);await forgetDestination(ctx.home,token,{CONTINUUM_STORAGE_PROVIDER:'local'});return result;}finally{active.close();}}});
           const stop=()=>bridge.server.close();process.once('SIGINT',stop);process.once('SIGTERM',stop);
           return {provider:'local',url:bridge.url,project_id:project,origin,pairing_code:bridge.pairCode,expires_at:bridge.expires_at,note:'Private one-use pairing code. Keep this process running. No hosted data upload.'};
         }
