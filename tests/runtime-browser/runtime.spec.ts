@@ -6,6 +6,33 @@ import { randomUUID } from "node:crypto";
 import { LocalStorage } from "../../server/localStorage";
 import { DriveCache } from "../../server/driveCache";
 import { startLocalBridge } from "../../server/localBridge";
+
+test("a terminal pairing link opens a one-click Local connection", async ({ page }) => {
+  const dir = await mkdtemp(join(tmpdir(), "continuum-pairing-link-"));
+  const path = join(dir, "storage.sqlite");
+  const storage = new LocalStorage(path);
+  const owner = "a".repeat(64);
+  const project = storage.createProject("Pairing link QA", owner);
+  const bridge = await startLocalBridge({ path, project, ownerToken: owner, origin: "http://127.0.0.1:5177", port: 0 });
+  try {
+    const requests: string[] = [];
+    page.on("request", request => { if (request.url().endsWith("/api/v1/pair")) requests.push(request.url()); });
+    const fragment = new URLSearchParams({ pair: bridge.pairCode, endpoint: bridge.url });
+    await page.goto(`/local#${fragment}`);
+    await expect(page.getByText(/Ready to connect/)).toBeVisible();
+    await expect(page).toHaveURL(/\/local$/);
+    await expect(page.getByLabel("Pairing code", { exact: true })).toHaveCount(0);
+    expect(requests).toHaveLength(0);
+    await page.getByRole("button", { name: "Connect selected storage" }).click();
+    await expect(page).toHaveURL(/\/app$/);
+    expect(requests).toHaveLength(1);
+    await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
+  } finally {
+    await new Promise<void>(resolve => bridge.server.close(() => resolve()));
+    storage.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 // Product behavior intentionally changed: /local only pairs; assertions now use
 // the existing /app pages, retaining append/review/files/preferences/restart checks.
 for (const provider of ["local", "drive"] as const)

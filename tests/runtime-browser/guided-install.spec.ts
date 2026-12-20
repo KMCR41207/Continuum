@@ -6,17 +6,23 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-test("fresh installed runtime guides a new browser through Local setup", async ({ page }) => {
+for (const automatic of [false, true]) test(`fresh installed runtime guides a new browser through Local setup${automatic ? " with the terminal connection link" : ""}`, async ({ page }) => {
   const cli = process.env.CONTINUUM_TEST_INSTALLED_CLI;
   test.skip(!cli, "Set CONTINUUM_TEST_INSTALLED_CLI to a clean installed package's CLI file.");
   const home = await mkdtemp(join(tmpdir(), "continuum-guided-install-"));
   const env = { ...process.env, USERPROFILE: home, CONTINUUM_TOKEN: undefined, CONTINUUM_API_URL: undefined, CONTINUUM_SUPABASE_URL: undefined, CONTINUUM_SUPABASE_KEY: undefined };
-  const child = spawn(process.execPath, [cli!, "storage", "bridge", "--setup", "--origin", "http://127.0.0.1:5177", "--port", "3103", "--approve", "--write", "--review"], {
+  const args = ["storage", "bridge", "--setup", "--origin", "http://127.0.0.1:5177", "--port", "3103", "--approve", "--write", "--review"];
+  const launchScript = `import {pathToFileURL} from 'node:url';
+const {runCommand} = await import(pathToFileURL(process.argv[1]).href);
+let openedUrl;
+const result = await runCommand(process.argv.slice(2), {home:process.env.USERPROFILE,cwd:process.cwd(),env:process.env,openUrl:async url=>{openedUrl=url;return true;}});
+console.log(JSON.stringify({...result,openedUrl}));`;
+  const child = spawn(process.execPath, automatic ? ["--input-type=module", "-e", launchScript, cli!, ...args, "--open"] : [cli!, ...args], {
     cwd: home, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
   });
   let output = "";
   try {
-    const pairing = await new Promise<{ pairing_code: string; project_id: string; url: string }>((resolve, reject) => {
+    const pairing = await new Promise<{ pairing_code: string; project_id: string; url: string; openedUrl?: string }>((resolve, reject) => {
       const timeout = setTimeout(() => reject(Error("Installed runtime did not start")), 12000);
       child.once("exit", () => { clearTimeout(timeout); reject(Error("Installed runtime exited before pairing")); });
       child.stdout!.on("data", chunk => {
@@ -35,13 +41,21 @@ test("fresh installed runtime guides a new browser through Local setup", async (
     page.on("request", request => {
       if (new URL(request.url()).hostname.endsWith(".supabase.co")) hostedRequests.push(request.url());
     });
-    await page.goto("/local");
-    await expect(page.getByRole("heading", {name:"1. Install"})).toBeVisible();
-    await expect(page.getByRole("heading", {name:"2. Connect"})).toBeVisible();
-    await page.getByLabel("Runtime address").fill(pairing.url);
-    await page.getByRole("button", {name:"Find runtime"}).click();
-    await expect(page.getByText(/Runtime found/)).toBeVisible();
-    await page.getByLabel("Pairing code").fill(pairing.pairing_code);
+    if (automatic) {
+      if (!pairing.openedUrl) throw Error("CLI did not request opening a browser");
+      await page.goto(pairing.openedUrl);
+      await expect(page.getByText(/Ready to connect/)).toBeVisible();
+      await expect(page).toHaveURL(/\/local$/);
+      await expect(page.getByLabel("Pairing code", { exact: true })).toHaveCount(0);
+    } else {
+      await page.goto("/local");
+      await expect(page.getByRole("heading", {name:"1. Install"})).toBeVisible();
+      await expect(page.getByRole("heading", {name:"2. Connect"})).toBeVisible();
+      await page.getByLabel("Runtime address").fill(pairing.url);
+      await page.getByRole("button", {name:"Find runtime"}).click();
+      await expect(page.getByText(/Runtime found/)).toBeVisible();
+      await page.getByLabel("Pairing code").fill(pairing.pairing_code);
+    }
     await page.getByRole("button", {name:"Connect selected storage"}).click();
     await expect(page.getByRole("heading", {name:"Overview", exact:true})).toBeVisible();
     await page.goto("/app/projects");

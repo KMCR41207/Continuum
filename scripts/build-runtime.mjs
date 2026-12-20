@@ -27,7 +27,7 @@ const readme=await readFile('docs/npm-README.md','utf8');
 const releaseNotes=args.length
  ? readme.replace('Version 0.3.0',`Version ${version}`)
      .replace('npm install -g @manicharan.reddy/continuum@0.3.0',`npm install -g @manicharan.reddy/continuum@${version}`)
-     .replace('## Install and connect',`## Local storage setup\n\nInstall the package, then run \`continuum storage bridge --setup --origin https://continuum-omega-gold.vercel.app --approve --write --review\`. Enter the one-use pairing code on the website's Local storage page. Keep the runtime running.\n\n## Install and connect`)
+     .replace('## Install and connect',`## Local storage setup\n\nInstall the package, then run \`continuum storage bridge --setup --origin https://continuum.stackweb.net --approve --write --review --open\`. The browser opens with a one-time code pre-filled. Click Connect selected storage and keep the terminal running. If the browser does not open, copy the pairing_code value from the terminal output into the Local setup page within five minutes.\n\n## Install and connect`)
  : readme;
 await writeFile(join(out,'README.md'),releaseNotes);
 await copyFile('LICENSE.md',join(out,'LICENSE.md'));

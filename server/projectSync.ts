@@ -77,7 +77,7 @@ export async function projectSync(argv: string[], ctx: CliContext) {
     throw Error("Bind a permitted UUID with sync bind <project UUID>");
   const config = await readLocalConfig(ctx.home);
   const app = new URL(
-    config.app_url || "https://continuum-omega-gold.vercel.app",
+    config.app_url || "https://continuum.stackweb.net",
   );
   if (
     app.username ||

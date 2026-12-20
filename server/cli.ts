@@ -311,7 +311,7 @@ Usage: continuum <command> [options]   (add --json for machine-readable output)
   storage import-drive-backup --file BACKUP_JSON --approve  Migrate a verified Drive backup to a clean Local runtime
   storage recover-restore --project UUID --approve  Recover an interrupted restore binding
   storage bridge --project UUID --origin ORIGIN --approve [--port PORT]  Pair a local browser client
-  storage bridge --setup --origin ORIGIN --approve  Set up or reuse a single Local project
+  storage bridge --setup --origin ORIGIN --approve [--open]  Set up or reuse a single Local project
   storage clients|revoke|approve-memory --project UUID [--id ID] [--approve]
   drive connect --client-file PRIVATE_JSON [--profile NAME] [--account-email EMAIL]  Authorize Drive app data
   drive status|disconnect --approve [--profile NAME]  Inspect or revoke Drive access
@@ -352,7 +352,7 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
       const action = args.shift() ?? "";
       const project = takeOption(args, "--project");
       if (!project || !takeFlag(args, "--approve")) throw Error("Use project-link create|rotate|revoke --project UUID --approve");
-      const origin = takeOption(args, "--origin") ?? (await readLocalConfig(ctx.home)).app_url ?? "https://continuum-omega-gold.vercel.app";
+      const origin = takeOption(args, "--origin") ?? (await readLocalConfig(ctx.home)).app_url ?? "https://continuum.stackweb.net";
       return (await import("./localProjectConnections.ts")).manageLocalProjectLink(ctx.home, project, action, origin);
     }
     case "connect": {
@@ -532,6 +532,7 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
       let project = takeOption(args, '--project');
       const bridgeOrigin = action === 'bridge' ? takeOption(args, '--origin') : undefined;
       const bridgePort = action === 'bridge' ? takeBridgePort(args) : undefined;
+      const openPairingPage = action === 'bridge' && takeFlag(args, '--open');
       if (action === 'bridge' && takeFlag(args, '--setup')) {
         if (project) throw Error('Choose either --setup or --project');
         if (!args.includes('--approve')) throw Error('Approve Local setup and browser pairing with --approve');
@@ -561,9 +562,16 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
           if(!takeFlag(args,'--approve')) throw Error('Approve this client origin and project with --approve');
           const origin=bridgeOrigin;if(!origin)throw Error('--origin is required');
           const {startLocalBridge}=await import('./localBridge.ts');
+          const pairingPage = openPairingPage ? new URL('/local', origin) : undefined;
+          if (pairingPage && !['http:', 'https:'].includes(pairingPage.protocol)) throw Error('--open requires a website origin');
           const bridge=await startLocalBridge({path:localStoragePath(ctx.home),project,ownerToken:token,origin,port:bridgePort,permissions:{retrieval:true,capture:takeFlag(args,'--capture'),writing:takeFlag(args,'--write'),review:takeFlag(args,'--review'),backup:takeFlag(args,'--backup'),erase:takeFlag(args,'--erase')},erase:async confirmation=>{const {eraseLocalProject,forgetDestination}=await import('./storagePrivacy.ts');const active=new LocalStorage(localStoragePath(ctx.home));try{const result=eraseLocalProject(active,project,confirmation);await forgetDestination(ctx.home,token,{CONTINUUM_STORAGE_PROVIDER:'local'});return result;}finally{active.close();}}});
           const stop=()=>bridge.server.close();process.once('SIGINT',stop);process.once('SIGTERM',stop);
-          return {provider:'local',url:bridge.url,project_id:project,origin,pairing_code:bridge.pairCode,expires_at:bridge.expires_at,note:'Private one-use pairing code. Keep this process running. No hosted data upload.'};
+          if (pairingPage) {
+            pairingPage.hash = new URLSearchParams({ pair: bridge.pairCode, endpoint: bridge.url }).toString();
+            const opened = await ctx.openUrl(pairingPage.href).catch(() => false);
+            ctx.log(opened ? 'Continuum opened the browser. Click Connect selected storage. Keep this terminal open.' : 'Open the Local setup page and paste the pairing_code shown below. Keep this terminal open.');
+          }
+          return {provider:'local',url:bridge.url,project_id:project,origin,pairing_code:bridge.pairCode,expires_at:bridge.expires_at,note:'Private one-use pairing code. If the browser does not open, paste pairing_code on the Local setup page within five minutes. Keep this terminal open.'};
         }
         if(action==='approve-memory'&&takeFlag(args,'--approve')){const id=takeOption(args,'--id');if(!id)throw Error('--id is required');storage.approveMemory(project,id);return {approved:true,id};}
         if(action==='clients')return storage.database.prepare('SELECT hash AS id,retrieval,writing,capture,revoked FROM credentials WHERE project_id=?').all(project);
@@ -815,7 +823,7 @@ async function login(args: string[], ctx: CliContext) {
     if (!TOKEN.test(token) && !token.startsWith(terminalCredentialPrefix))
       throw new Error("No Continuum credential was found in the clipboard. Run the command first, then click Copy token in Continuum before pressing Enter.");
   } else if (!token) {
-    const url = new URL(conversationId ? "/app/connections" : terminalConnectionsPath, config.app_url || ctx.env.CONTINUUM_APP_URL || "https://continuum-omega-gold.vercel.app");
+    const url = new URL(conversationId ? "/app/connections" : terminalConnectionsPath, config.app_url || ctx.env.CONTINUUM_APP_URL || "https://continuum.stackweb.net");
     if (conversationId) url.searchParams.set("ide_chat", conversationId);
     if (projectId) url.searchParams.set("project", projectId);
     if (ctx.ide) url.searchParams.set("client", ctx.ide);
