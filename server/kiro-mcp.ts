@@ -313,8 +313,7 @@ if (
 ) {
   try {
     const call = createGateway();
-    await call("test_connection");
-    console.error("Continuum Kiro MCP server connected. Waiting for requests…");
+    // Storage can recover after Kiro starts. Each tool still checks its own authorization.
     await createKiroServer(call).connect(new StdioServerTransport());
   } catch (error) {
     console.error(

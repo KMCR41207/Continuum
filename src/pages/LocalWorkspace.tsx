@@ -17,6 +17,33 @@ export function LocalWorkspace() {
     ),
     navigate = useNavigate();
   const existingPair = readRuntimePair();
+  const [endpoint, setEndpoint] = useState("http://127.0.0.1:3102");
+  const [discovery, setDiscovery] = useState("");
+  const [copyNotice, setCopyNotice] = useState("");
+  const installCommand = 'npm install -g "@manicharan.reddy/continuum@0.4.0"';
+  const bridgeCommand = `continuum ${provider === "drive" ? "drive bridge --project PROJECT_UUID" : "storage bridge --setup"} --origin ${window.location.origin} --approve --write --review`;
+  async function discover() {
+    setDiscovery("Checking this computer…");
+    try {
+      const response = await fetch(runtimeEndpoint(endpoint) + "/api/v1/discover", {
+        method: "POST", redirect: "error", headers: { "Content-Type": "application/json" },
+        body: "{}", signal: AbortSignal.timeout(3000),
+      });
+      const value = await response.json();
+      if (!response.ok || value.available !== true) throw Error();
+      setDiscovery(value.provider === provider ? "Runtime found. Enter the pairing code to verify your connection." : "A different storage provider is running. Select the matching provider.");
+    } catch {
+      setDiscovery("Runtime not found. Start the command above and allow local-network access if your browser asks.");
+    }
+  }
+  async function copy(command: string) {
+    try {
+      await navigator.clipboard.writeText(command);
+      setCopyNotice("Command copied.");
+    } catch {
+      setCopyNotice("Select the command and copy it manually.");
+    }
+  }
   async function connect(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -73,24 +100,35 @@ export function LocalWorkspace() {
           <option value="drive">Google Drive</option>
         </select>
         {provider === "drive" && <p>Connect the existing Continuum Desktop client first with <code>continuum drive connect --client-file PRIVATE_JSON</code>.</p>}
-        <p>Run this command in your terminal for a project you already set up. Replace <code>PROJECT_UUID</code> with the project ID Continuum returned.</p>
+        <h2>1. Install</h2>
+        <p>Open a terminal on this computer. Install Node.js 22.16 or newer, then install Continuum.</p>
+        <pre><code>{installCommand}</code></pre>
+        <button type="button" className="button secondary" onClick={() => void copy(installCommand)}>Copy installation command</button>
+        <h2>2. Connect</h2>
+        <p>{provider === "local" ? "Run the command below. It creates your first Local project or reconnects your existing single Local project." : "Use the project ID returned by your Drive setup."}</p>
         <pre>
-          <code>{`continuum ${provider === "drive" ? "drive" : "storage"} bridge --project PROJECT_UUID --origin ${window.location.origin} --approve`}</code>
+          <code>{bridgeCommand}</code>
         </pre>
-        <p>The command pairs a reader. Add <code>--capture</code>, <code>--write</code>, <code>--review</code>, or <code>--backup</code> to approve those actions separately.</p>
+        <button type="button" className="button secondary" onClick={() => void copy(bridgeCommand)}>Copy connection command</button>
+        <p>This approves reading, writing and reviewing this project's content in this browser. Capture and backup permissions can be approved separately.</p>
+        <p role="status">{copyNotice}</p>
+        <h2>3. Verify</h2>
+        <button className="button secondary" type="button" onClick={() => void discover()}>Find runtime</button>
+        <p role="status">{discovery}</p>
         <label>
           Runtime address
           <input
             name="endpoint"
-            defaultValue="http://127.0.0.1:3102"
+            value={endpoint}
+            onChange={event => { setEndpoint(event.target.value); setDiscovery(""); }}
             required
           />
         </label>
         <label>
           Pairing code
-          <small className="small-text">Paste the one-use code printed by the bridge command. It gives this browser access to the runtime on this computer. Keep the terminal running.</small>
-          <input name="code" type="password" autoComplete="off" required />
+          <input name="code" type="password" autoComplete="off" aria-describedby="runtime-pairing-help" required />
         </label>
+        <p id="runtime-pairing-help" className="small-text">Find the pairing_code in your terminal output and paste it here within five minutes. Keep that terminal running.</p>
         <label>
           <input name="remember" type="checkbox" />
           Remember this browser

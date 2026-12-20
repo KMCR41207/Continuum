@@ -9,6 +9,8 @@ it('pairs once and rejects wrong hosts origins auth arbitrary files and revoked 
  const b=await startLocalBridge({path,project,ownerToken:owner,origin,port:0,permissions:{retrieval:true,capture:true,writing:false}});
  try{
  const post=(route:string,body:unknown,headers:Record<string,string>={})=>fetch(b.url+route,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json',...headers},body:JSON.stringify(body)});
+ expect(await (await post('/api/v1/discover',{})).json()).toEqual({available:true,provider:'local'});
+ expect((await post('/api/v1/discover',{}, {Origin:'https://evil.example'})).status).toBe(403);
  expect((await post('/api/v1/agent/status',{})).status).toBe(401);
  expect((await post('/api/v1/pair',{code:b.pairCode},{Origin:'https://evil.example'})).status).toBe(403);
  expect((await post('/api/v1/pair',{code:'wrong'})).status).toBe(401);

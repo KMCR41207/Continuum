@@ -81,6 +81,40 @@ async function fill(page: Page) {
     .getByLabel("Personal database password")
     .fill("fixture-password-only");
 }
+test("new browser can verify an email token without a prior PKCE session", async ({ page }) => {
+  let verificationCount = 0;
+  await page.route("https://account-test.supabase.co/**", async route => {
+    if (route.request().url().includes("/auth/v1/verify")) {
+      verificationCount++;
+      expect(route.request().postDataJSON()).toMatchObject({type:"email",token_hash:"fixture-confirmation-token"});
+      await route.fulfill({json:session(account)});
+    } else {
+      await route.fulfill({json:session(account).user});
+    }
+  });
+  await page.goto("/auth/confirm?type=email&token_hash=fixture-confirmation-token");
+  await expect(page.getByRole("button",{name:"Confirm email"})).toBeVisible();
+  await expect(page).toHaveURL(/\/auth\/confirm$/);
+  expect(verificationCount).toBe(0);
+  await page.getByRole("button",{name:"Confirm email"}).click();
+  await expect(page.getByRole("heading",{name:"Set up your storage"})).toBeVisible();
+  expect(verificationCount).toBe(1);
+});
+test("expired personal-storage confirmation stays on the storage setup route", async ({ page }) => {
+  await page.goto("/storage?error_code=otp_expired&error_description=expired");
+  await expect(page.getByRole("heading",{name:"Set up your storage"})).toBeVisible();
+  await expect(page.getByText(/database confirmation link may have expired/)).toBeVisible();
+  await expect(page).toHaveURL(/\/storage$/);
+});
+test("expired website confirmation offers sign-in without accepting an invalid token", async ({ page }) => {
+  await page.route("https://account-test.supabase.co/**", async route => {
+    await route.fulfill({status:400,json:{code:"otp_expired",error_code:"otp_expired",msg:"expired"}});
+  });
+  await page.goto("/auth/confirm?type=email&token_hash=expired-fixture-token");
+  await page.getByRole("button",{name:"Confirm email"}).click();
+  await expect(page.getByText(/link may have expired/)).toBeVisible();
+  await expect(page.getByRole("link",{name:"Sign in",exact:true})).toBeVisible();
+});
 test("requires storage, validates it, and routes workspace reads only to the personal project", async ({
   page,
 }) => {
@@ -374,8 +408,11 @@ test("project setup links prefill only that project and keep capture approvals s
   await copyLink.click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(expectedLink);
   await page.goto(`/app/tools?tool=mcp&project=${project}`);
+  await page.getByRole("combobox", { name: "IDE", exact: true }).selectOption("cursor");
+  await expect(page.getByText(`continuum login --ide cursor --project ${project}`, { exact: false })).toBeVisible();
   await page.getByRole("link", { name: "Authorize IDE access for this project" }).click();
   await expect(page).toHaveURL(url => url.pathname === "/app/connections" && url.searchParams.get("project") === project);
+  await expect(page.getByRole("combobox", { name: "Agent or IDE" })).toHaveValue("cursor");
   await page.getByText("Import chat from phone", { exact: true }).click();
   await page.getByRole("combobox", { name: "Source", exact: true }).selectOption("Claude");
   await page.getByLabel("Title", { exact: true }).fill("From phone");

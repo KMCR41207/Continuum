@@ -44,6 +44,11 @@ export async function startLocalBridge(options:{path:string;project:string;owner
   if(++counter.count>120){res.setHeader('Retry-After','60');send(429,{error:'Rate limited'});return;}
   if(req.headers['content-type']?.split(';')[0]!=='application/json'){send(415,{error:'JSON required'});return;}
   try{
+   if(req.url==='/api/v1/discover'){
+    await readBody(req,1024);
+    send(200,{available:true,provider:options.provider??'local'});
+    return;
+   }
    if(req.url==='/api/v1/pair'){
     const body=await readBody(req,1024);
     if(requestOrigin!==origin||!pairCode||Date.now()>expires||typeof body.code!=='string'||!timingSafeEqual(hash(body.code),hash(pairCode))){send(401,{error:'Pairing unavailable or expired'});return;}

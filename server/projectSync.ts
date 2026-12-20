@@ -11,6 +11,7 @@ import { join, resolve, dirname } from "node:path";
 import { execFileSync } from "node:child_process";
 import { findProjectConfig } from "./projectConfig.ts";
 import {destinationFingerprint} from './storagePrivacy.ts';
+import { bindRuntimeIde, readIdeProject, selectIdeProject } from "./ideProfiles.ts";
 import {
   readToken,
   gatewayEnv,
@@ -65,12 +66,13 @@ export async function projectSync(argv: string[], ctx: CliContext) {
   try {
     local = await readFile(localFile, "utf8");
   } catch {}
-  const project =
-    action === "bind"
-      ? args.shift()
-      : option("--project") ||
-        local.match(/^project:\s*([a-f0-9-]+)/im)?.[1] ||
-        found?.config.project;
+  const requestedProject = action === "bind" ? args.shift() : option("--project");
+  const selectedProject = ctx.ide ? await readIdeProject(ctx.home) : undefined;
+  if (ctx.ide && action !== "bind" && requestedProject && requestedProject !== selectedProject)
+    throw Error("Project does not match this IDE's binding");
+  const project = requestedProject || (ctx.ide
+    ? selectedProject
+    : local.match(/^project:\s*([a-f0-9-]+)/im)?.[1] || found?.config.project);
   if (!project || !uuid.test(project))
     throw Error("Bind a permitted UUID with sync bind <project UUID>");
   const config = await readLocalConfig(ctx.home);
@@ -87,8 +89,20 @@ export async function projectSync(argv: string[], ctx: CliContext) {
     throw Error("Invalid application URL");
   const link = new URL(`/app/connections?project=${project}`, app).href;
   if (action === "bind") {
+    const provider = option("--provider");
+    if (provider !== undefined) {
+      if (!ctx.ide || (provider !== "local" && provider !== "drive") || !args.includes("--approve"))
+        throw Error("To bind Local or Drive, choose --ide, --provider local|drive and --approve. Add --write for write access.");
+      if (args.includes("--refresh-credential")) throw Error("Refresh applies to Supabase credentials only");
+      return {
+        ...await bindRuntimeIde(ctx.installHome, ctx.home, ctx.ide, project, provider, args.includes("--write")),
+        link,
+      };
+    }
     const {readBinding, bindStorage, replaceSupabaseCredential} = await import("./storageBindings.ts");
     const binding = readBinding(ctx.home, project);
+    if (ctx.ide && binding && binding.token !== await readToken(ctx.home, ctx.env) && !args.includes("--refresh-credential"))
+      throw Error("The IDE credential changed. Use sync bind with --refresh-credential for this project.");
     if (args.includes("--refresh-credential")) {
       if (binding?.provider !== "supabase") throw Error("Credential renewal requires an existing Supabase project binding");
       const token = await readToken(ctx.home, ctx.env);
@@ -118,7 +132,8 @@ export async function projectSync(argv: string[], ctx: CliContext) {
           : { provider: "supabase", token, supabase_url: destination.CONTINUUM_SUPABASE_URL, supabase_key: destination.CONTINUUM_SUPABASE_KEY, api_url: destination.CONTINUUM_API_URL });
       }
     }
-    await writeFile(
+    if (ctx.ide) await selectIdeProject(ctx.home, project);
+    else await writeFile(
       localFile,
       local.replace(/^project:.*\r?\n?/im, "") + `\nproject: ${project}\n`,
       { mode: 0o600 },
@@ -134,7 +149,7 @@ export async function projectSync(argv: string[], ctx: CliContext) {
   const binding=readBinding(ctx.home,project);
   const token = binding?.token ?? await readToken(ctx.home, ctx.env);
   if (!token) throw Error("Run continuum login first");
-  const env = binding ? bindingEnvironment(ctx.home,binding) : await gatewayEnv(ctx.home, ctx.env, token);
+  const env = binding ? bindingEnvironment(ctx.ide ? ctx.installHome : ctx.home,binding) : await gatewayEnv(ctx.home, ctx.env, token);
   // Destination + credential + project + repository + agent isolate all private state.
   const key = createHash("sha256")
     .update(

@@ -175,7 +175,23 @@ for (const provider of ["local", "drive"] as const)
         page.getByText(conversation.title, { exact: true }),
       ).toBeVisible();
       await go('connections');await expect(page.getByRole('heading',{name:'Paired browser permissions'})).toBeVisible();
-      await go('tools');await expect(page.getByRole('heading',{name:'Runtime CLI and IDE setup'})).toBeVisible();await expect(page.getByText(/Use a matching v0.4 source runtime/)).toBeVisible();
+      await page.getByRole("button", { name: "Project setup link" }).click();
+      await page.getByRole("link", { name: "Connect an AI tool" }).click();
+      await expect(page).toHaveURL(new RegExp(`project=${project}`));
+      await expect(page.getByRole("heading", { name: "Runtime CLI and IDE setup" })).toBeVisible();
+      await page.getByRole("combobox", { name: "IDE", exact: true }).selectOption("kiro");
+      await expect(page.getByText(`continuum sync bind ${project} --ide kiro --provider ${provider} --approve`, { exact: false })).toBeVisible();
+      await expect(page.getByText("continuum mcp on --ide kiro", { exact: false })).toBeVisible();
+      const write = page.getByRole("checkbox", { name: "Allow this IDE to publish project updates" });
+      await expect(write).not.toBeChecked();
+      await expect(page.getByText("--approve --write", { exact: false })).toHaveCount(0);
+      await write.check();
+      await expect(page.getByText(`continuum sync bind ${project} --ide kiro --provider ${provider} --approve --write`, { exact: false })).toBeVisible();
+      await page.getByRole("combobox", { name: "IDE", exact: true }).selectOption("cursor");
+      await expect(write).not.toBeChecked();
+      await page.goto(`/app/tools?tool=mcp&project=${randomUUID()}`);
+      await expect(page.getByRole("alert")).toContainText("paired with a different project");
+      await expect(page.getByText("continuum sync bind", { exact: false })).toHaveCount(0);
       await go("storage");
       const exported = page.waitForEvent("download");
       await page.getByRole("button", { name: "Export project backup" }).click();

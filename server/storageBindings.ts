@@ -1,7 +1,7 @@
 import { readFileSync,writeFileSync,mkdirSync,existsSync,renameSync,unlinkSync } from 'node:fs';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
-export type StorageBinding={provider:'local'|'supabase'|'drive';token:string;supabase_url?:string;supabase_key?:string;api_url?:string;drive_profile?:string;drive_account?:string};
+export type StorageBinding={provider:'local'|'supabase'|'drive';token:string;supabase_url?:string;supabase_key?:string;api_url?:string;drive_profile?:string;drive_account?:string;ide_nonce?:string};
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 function path(home:string,id:string){if(!uuid.test(id))throw Error('Invalid project UUID');return join(home,'.continuum','projects',id.toLowerCase()+'.json');}
 export function readBinding(home:string,id:string,erasureMetadataOnly=false):StorageBinding|null{
@@ -17,6 +17,7 @@ export function readBinding(home:string,id:string,erasureMetadataOnly=false):Sto
   throw Error('Project is disconnected; reconnect explicitly. Stored content remains. No fallback performed.');
  }
  if(!binding||!['local','supabase','drive'].includes(binding.provider)||!/^ctm_[a-f0-9]{64}$/.test(binding.token))throw Error('Invalid canonical storage binding; no fallback');
+ if(binding.ide_nonce!==undefined&&(typeof binding.ide_nonce!=='string'||!uuid.test(binding.ide_nonce)))throw Error('Invalid IDE storage binding');
  if(binding.provider==='drive'&&(!/^[a-zA-Z0-9_-]{1,100}$/.test(binding.drive_profile??'')||typeof binding.drive_account!=='string'||!binding.drive_account||binding.drive_account.length>200))throw Error('Invalid canonical Drive account; no fallback');
  return binding;
 }
@@ -26,6 +27,11 @@ export function bindStorage(home:string,id:string,binding:StorageBinding){
  const file=path(home,id);mkdirSync(join(home,'.continuum','projects'),{recursive:true,mode:0o700});
  // Exclusive creation prevents two competing initial bindings from overwriting each other.
  if(!previous)writeFileSync(file,JSON.stringify(binding),{mode:0o600,flag:'wx'});
+}
+
+export function removeStorageBinding(home: string, project: string, binding: StorageBinding) {
+ if (JSON.stringify(readBinding(home, project)) !== JSON.stringify(binding)) throw Error('Project storage changed. Retry disconnecting the IDE.');
+ unlinkSync(path(home, project));
 }
 export function bindingEnvironment(home:string,binding:StorageBinding):NodeJS.ProcessEnv{
  if(binding.provider==='drive')return {CONTINUUM_STORAGE_PROVIDER:'drive',CONTINUUM_LOCAL_HOME:home,CONTINUUM_TOKEN:binding.token,CONTINUUM_DRIVE_PROFILE:binding.drive_profile,CONTINUUM_DRIVE_ACCOUNT:binding.drive_account};

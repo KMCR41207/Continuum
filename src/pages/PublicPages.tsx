@@ -495,7 +495,7 @@ export function Docs() {
             <h2>Read the latest saved chat in your IDE</h2>
             <p>Open Chat Links and choose Copy IDE prompt for a saved conversation. Your IDE connection needs retrieval permission, access to the chat’s project, and permission to read that conversation’s history.</p>
             <p>For first-time Codex setup, install the public CLI and run these commands from your project folder. Configure personal storage first when applicable, following the Help guide. Replace <code>CHAT_ID</code> with the ID from the copied prompt.</p>
-            <pre className="standalone-code"><code>{'npm install -g "@manicharan.reddy/continuum@0.3.0"\ncontinuum login --conversation CHAT_ID\ncontinuum mcp on --agents codex'}</code></pre>
+            <pre className="standalone-code"><code>{'npm install -g "@manicharan.reddy/continuum@0.4.0"\ncontinuum login --conversation CHAT_ID\ncontinuum mcp on --agents codex'}</code></pre>
             <p>The login command opens a connection form for the selected chat. Review and authorize its permissions, copy the credential into the hidden local login prompt, and press Enter. Register the server, restart Codex, and paste the IDE prompt. Use <code>--agents claude</code> or <code>--agents cursor</code> for those installed clients.</p>
             <p>Each MCP read fetches the latest saved messages. Ask for a fresh read after further captures. A localhost workspace link opens on the computer running the website.</p>
           </section>

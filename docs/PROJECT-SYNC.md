@@ -14,6 +14,8 @@ Project links identify UUIDs, not credentials. Every operation revalidates the e
 
 Progress history is append-only for application roles. A project row lock allocates revisions transactionally. Reusing a connection/project idempotency UUID with identical input returns the original acknowledgement; different input is rejected. Stale-base updates are retained with `conflict:true` rather than overwriting newer work. This is conservative conflict detection, not semantic decision merging: even unrelated stale updates require review. The compact state includes the latest ten updates, not a synthesized or authoritative task-state document. Paginate `get_project_updates` to inspect older history.
 
+For a new session or checkpoint, use a generated UUID v4 (for example, Node's `crypto.randomUUID()`). An informal hexadecimal identifier can fail UUID validation. If validation rejects a request before persistence, correct the identifier and submit it again. Once a valid checkpoint request has been sent, retain its idempotency UUID for any retry with the same payload. On 19 December, the signed-in Kiro QA agent encountered malformed UUID validation, corrected its request and persisted revision 4.
+
 ## Setup
 
 Use Node 22+ and the existing authenticated CLI/MCP configuration. From the target repository, with the existing CLI on PATH:
@@ -65,6 +67,8 @@ node /absolute/path/to/Continuum/scripts/setup-project-sync.mjs --root=. --remov
 
 The first command installs managed sections in `AGENTS.md`, `CLAUDE.md`, `.cursor/rules/continuum-sync.mdc`, and `.kiro/steering/continuum-sync.md`. Repeat setup replaces only its own section. Remove deletes that section while preserving other content. Optional hook setup merges `.codex/hooks.json`, `.cursor/hooks.json`, or `.claude/settings.json`, preserving unrelated event handlers and retaining the original file as `.continuum-backup`. Review/trust the resulting commands in the IDE; setup does not bypass hook trust review.
 
+On Windows, Codex uses a PowerShell-specific `commandWindows` invocation for the quoted Node executable and hook script. The native Codex `SessionEnd` handler uses its supported three-second timeout with a two-second child-process bound; the normal Stop handler retains the longer flush budget. Re-run setup and review the changed hook definitions in `/hooks` after updating the runtime. On December 19 the corrected signed-in Windows CLI received revision 10 through native hook context, persisted revisions 11 and 12 and completed all four lifecycle events on the disposable SQLite project. [Codex hook configuration](https://learn.chatgpt.com/docs/hooks)
+
 Observed installed versions: Codex CLI **0.171.0-alpha.13.2**, Cursor **3.9.16**, Kiro **0.12.184**. Claude Code executable was absent. Kiro 0.12 uses legacy hooks: no unverified modern Kiro hook JSON is generated. Its steering instructions and the same five MCP tools provide the fallback. Claude hook setup requires an installed executable; installation was not added as a dependency.
 
 The shared cross-platform `project-sync-hook.mjs` invokes the existing CLI with a 20-second process bound (five seconds per gateway request and at most one queued checkpoint per hook invocation), a recursion guard and no continuation/block decision. Start hooks register a session and retrieve a briefing; prompt hooks read incremental updates. Stop/end hooks attempt to flush already-authored checkpoints. They cannot manufacture a reliable agent report, guarantee publication after every turn, or recover unsaved reasoning after a hard crash. The managed instructions request explicit structured MCP/CLI publication before stopping; missing final reports remain incomplete. No transcript scraping or unsupported IDE API is used. When a hook supplies the documented session ID, it hashes that identity into a separate CLI agent label and returns that label and the Continuum session UUID in the briefing. Use those values for CLI/MCP publication. Without a session ID, the fallback label is shared per IDE: use distinct explicit `--agent` labels for concurrent sessions. Actual same-IDE concurrent lifecycle behavior remains unverified.
@@ -85,10 +89,27 @@ The durable project setup link opens **Connections** in the signed-in workspace.
 
 1. Sign in to Continuum and connect the Personal Supabase database from **Storage**. Open or create the project that the tools should use.
 2. Choose **Connections → Project setup link**, select the project, then select the IDE and choose **Set up IDE access**. Enable **Memory writing** only if the IDE should publish progress or propose memories. Approve the scope and create the credential.
-3. In the IDE's project folder, run `continuum login`. With the v0.4 review runtime, copy the **terminal credential** from the same project connection and paste it into the hidden prompt. It includes the saved Supabase URL and publishable key. On Windows, `continuum login --clipboard` accepts it after you copy it. With the published v0.3 CLI, run `continuum configure-storage --url <SUPABASE_URL> --key <PUBLISHABLE_KEY>` before login and use **Copy token** instead.
-4. Run `continuum sync bind <PROJECT_UUID>`, then use the selected IDE commands in **Tools setup**. For Codex, Cursor and Claude Code, run `continuum mcp on --agents <codex|cursor|claude>`. In Kiro, register `continuum mcp serve` manually. Restart the IDE and run `continuum diagnose` and `continuum sync pull` to verify retrieval. For a client using supported hooks, approve the generated hook settings after reviewing them.
+3. With the updated v0.4 source runtime, run `continuum login --ide <codex|cursor|claude|kiro> --project <PROJECT_UUID>` in the project folder. Copy the **terminal credential** from the approved connection and paste it into the hidden prompt. It includes the saved Supabase URL and publishable key. To use the Windows clipboard prompt, add `--clipboard` after copying the credential in Continuum as prompted. The published v0.3 CLI uses the shared login and manual database configuration.
+4. Run `continuum sync bind <PROJECT_UUID> --ide <IDE>` and `continuum mcp on --ide <IDE>` using the IDE-specific commands in **Tools setup**. Restart the IDE and run `continuum sync pull --ide <IDE>` to verify retrieval. Review and trust supported hook settings in the IDE. A new credential for an existing binding may require `--refresh-credential` on the bind command.
 
-Share the same project setup link with each supported client. Create a separate credential for clients using separate devices or OS accounts when you want independent revocation. IDEs configured by the hosted CLI under the same OS account currently inherit the same saved login and project binding. The link itself does not carry credentials or grant access. Local SQLite setup remains device-bound. For a Drive project on another device, authorize the same Google account on that device and use `continuum drive join --project <PROJECT_UUID> --approve` after the originating device has confirmed its first cloud checkpoint.
+Share the same setup link with each client. The updated runtime keeps a private credential and one active project binding per IDE on the same OS account. The project link carries the project ID only. Commands without `--ide` continue to use the legacy login.
+
+### Local SQLite and Google Drive to your IDE
+
+From **Tools setup** in the paired workspace, choose the IDE and run its bind command on the runtime computer. Use `--provider local` or `--provider drive` to match the existing project storage. Approve the binding, and add `--write` only for an IDE that should publish:
+
+```sh
+continuum sync bind <PROJECT_UUID> --provider local --ide kiro --approve --write
+continuum sync pull --ide kiro
+```
+
+Run `continuum mcp on --ide <IDE>` to register the scoped MCP server. In Kiro, open **MCP Servers** and select **Enable MCP** if prompted. Confirm the `continuum-project` server appears, then use explicit sync commands. `continuum mcp off --ide kiro` removes this registration and preserves pre-existing servers. [Kiro MCP configuration](https://kiro.dev/docs/mcp/configuration/)
+
+Codex, Cursor and Claude Code can use the optional profile-specific hook setup. The IDE uses the existing runtime's storage. A mismatched provider is rejected. No hosted login is needed for SQLite. For Drive on another device, authorize the same Google account, run `continuum drive join --project <PROJECT_UUID> --approve` after the first cloud checkpoint is confirmed, then approve that device's IDE binding.
+
+When testing with a specific Google account, pass `--account-email <EMAIL>` to `continuum drive connect`. Continuum checks the account returned by Google before saving the profile.
+
+Run `continuum logout --ide kiro` to revoke that IDE's selected Local or Drive project credential. Other IDEs retain access. Saved data and writes already queued in the shared Drive cache remain. Run the bind command again to issue a fresh credential for that IDE.
 
 Run the HTTP MCP service behind HTTPS on an approved staging origin. Set `MCP_ENABLE_PROJECT_LINKS=true` and allow that hostname in `MCP_ALLOWED_HOSTS`. Configure `CONTINUUM_SUPABASE_URL` and `CONTINUUM_SUPABASE_KEY` for the staging workspace's Supabase project and its publishable key. Each service instance uses one configured Supabase database. The website displays the endpoint only when its `VITE_REMOTE_MCP_DATABASE_ORIGIN` matches the user's connected Personal Supabase origin. Set `VITE_REMOTE_MCP_ORIGIN` to the public HTTPS origin.
 

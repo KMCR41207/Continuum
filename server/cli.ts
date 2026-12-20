@@ -7,9 +7,9 @@
  * no Supabase service key is ever used here.
  */
 import { execFile, spawn } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, hostname, platform as osPlatform } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -24,6 +24,7 @@ import { parseExport } from "../src/lib/importParsers.ts";
 import { projectSync } from "./projectSync.ts";
 import { parseTerminalCredential, terminalConnectionsPath, terminalCredentialPrefix } from "../src/lib/terminalLogin.ts";
 import type { StorageConnection } from "../src/lib/storageConnection.ts";
+import { createIdeProjectGateway, disconnectRuntimeIde, ideProfileHome, ideProfiles, parseIdeProfile, readIdeProject, type IdeProfile } from "./ideProfiles.ts";
 
 export const CLI_PATH = fileURLToPath(import.meta.url);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -32,6 +33,8 @@ const TOKEN = /^ctm_[0-9a-f]{64}$/;
 export type CliContext = {
   call: AgentCall;
   home: string;
+  installHome: string;
+  ide?: IdeProfile;
   cwd: string;
   env: NodeJS.ProcessEnv;
   /** Replaced in tests; opens a URL in the user's browser. */
@@ -107,11 +110,19 @@ function takeFlag(args: string[], name: string): boolean {
   args.splice(index, 1);
   return true;
 }
+function takeBridgePort(args: string[]): number | undefined {
+  const value = takeOption(args, "--port");
+  if (value === undefined) return undefined;
+  const port = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isInteger(port) || port < 1024 || port > 65535)
+    throw Error("--port must be an integer between 1024 and 65535");
+  return port;
+}
 
 // ── MCP client configuration ─────────────────────────────────────────────────
 export const AGENTS = ["claude", "cursor", "codex"] as const;
-export type AgentName = (typeof AGENTS)[number];
-const AGENT_LABEL: Record<AgentName, string> = { claude: "Claude Code", cursor: "Cursor", codex: "Codex" };
+export type AgentName = (typeof AGENTS)[number] | "kiro";
+const AGENT_LABEL: Record<AgentName, string> = { claude: "Claude Code", cursor: "Cursor", codex: "Codex", kiro: "Kiro" };
 export function agentConfigPaths(home: string): Record<AgentName, { dir: string; files: string[] }> {
   return {
     // Claude Code keeps user-scope servers in ~/.claude.json and rewrites that file
@@ -120,22 +131,23 @@ export function agentConfigPaths(home: string): Record<AgentName, { dir: string;
     cursor: { dir: join(home, ".cursor"), files: [join(home, ".cursor", "mcp.json")] },
     // Codex reads TOML today; JSON is accepted for setups that use it.
     codex: { dir: join(home, ".codex"), files: [join(home, ".codex", "config.toml"), join(home, ".codex", "config.json")] },
+    kiro: { dir: join(home, ".kiro", "settings"), files: [join(home, ".kiro", "settings", "mcp.json")] },
   };
 }
-export function mcpServerEntry(env: NodeJS.ProcessEnv = {}) {
+export function mcpServerEntry(env: NodeJS.ProcessEnv = {}, ide?: IdeProfile) {
   const entry: { command: string; args: string[]; env?: Record<string, string> } = {
     command: process.execPath,
-    args: [CLI_PATH, "mcp", "serve"],
+    args: [CLI_PATH, "mcp", "serve", ...(ide ? ["--ide", ide] : [])],
   };
   // Only non-secret endpoint settings; the token stays in ~/.continuum/token.
-  if (env.CONTINUUM_API_URL) entry.env = { CONTINUUM_API_URL: env.CONTINUUM_API_URL };
+  if (!ide && env.CONTINUUM_API_URL) entry.env = { CONTINUUM_API_URL: env.CONTINUUM_API_URL };
   return entry;
 }
 function parseAgents(value: string | undefined): AgentName[] {
   if (!value) return [...AGENTS];
   const names = value.split(",").map((v) => v.trim().toLowerCase().replace(/^claude-code$/, "claude")).filter(Boolean);
-  const unknown = names.filter((n) => !(AGENTS as readonly string[]).includes(n));
-  if (unknown.length) throw new Error(`Unknown agent(s): ${unknown.join(", ")}. Choose from ${AGENTS.join(", ")}.`);
+  const unknown = names.filter((n) => !(ideProfiles as readonly string[]).includes(n));
+  if (unknown.length) throw new Error(`Unknown agent(s): ${unknown.join(", ")}. Choose from ${ideProfiles.join(", ")}.`);
   return [...new Set(names)] as AgentName[];
 }
 const tomlString = (value: string) => JSON.stringify(value);
@@ -192,12 +204,13 @@ async function configureAgent(agent: AgentName, home: string, enable: boolean, e
   if (agent === "claude") return configureClaude(enable, entry, home, exec);
   const { dir, files } = agentConfigPaths(home)[agent];
   const label = AGENT_LABEL[agent];
+  const serverName = agent === "kiro" ? "continuum-project" : "continuum";
   const existing = files.find((file) => existsSync(file));
   // Write only where the agent is installed (its folder exists).
   const file = existing || (existsSync(dir) ? files[0] : null);
   if (!file) {
     return enable
-      ? { agent, label, file: null, action: "not_found", instructions: `${label} config folder ${dir} was not found. Add this to its MCP configuration:\n${JSON.stringify({ mcpServers: { continuum: entry } }, null, 2)}` }
+      ? { agent, label, file: null, action: "not_found", instructions: `${label} config folder ${dir} was not found. Add this to its MCP configuration:\n${JSON.stringify({ mcpServers: { [serverName]: entry } }, null, 2)}` }
       : { agent, label, file: null, action: "unchanged", detail: "not installed" };
   }
   const original = existing ? await readFile(file, "utf8") : "";
@@ -209,15 +222,25 @@ async function configureAgent(agent: AgentName, home: string, enable: boolean, e
     try { data = original.trim() ? JSON.parse(original) : {}; }
     catch { return { agent, label, file, action: "error", detail: "existing file is not valid JSON; it was left unchanged" }; }
     if (!data || typeof data !== "object" || Array.isArray(data)) return { agent, label, file, action: "error", detail: "existing file is not a JSON object; it was left unchanged" };
-    const servers = (data.mcpServers && typeof data.mcpServers === "object" ? data.mcpServers : {}) as Record<string, unknown>;
-    if (enable) servers.continuum = entry;
-    else delete servers.continuum;
+    if (data.mcpServers !== undefined && (!data.mcpServers || typeof data.mcpServers !== "object" || Array.isArray(data.mcpServers)))
+      return { agent, label, file, action: "error", detail: "existing mcpServers is not an object; it was left unchanged" };
+    const servers = (data.mcpServers ?? {}) as Record<string, unknown>;
+    if (agent === "kiro") {
+      if (Object.hasOwn(servers, serverName)) {
+        const current = servers[serverName] as { command?: unknown; args?: unknown } | null;
+        if (current?.command !== entry.command || JSON.stringify(current.args) !== JSON.stringify(entry.args))
+          return { agent, label, file, action: "error", detail: `The existing ${serverName} entry differs from this installation and was preserved.` };
+        if (enable) return { agent, label, file, action: "unchanged" };
+      } else if (!enable) return { agent, label, file, action: "unchanged" };
+    }
+    if (enable) servers[serverName] = entry;
+    else delete servers[serverName];
     data.mcpServers = servers;
     next = JSON.stringify(data, null, 2) + "\n";
   }
   if (next === original || (!enable && !existing)) return { agent, label, file, action: "unchanged" };
   // Keep one backup of the user's original file.
-  if (existing && !existsSync(`${file}.continuum-backup`)) await writeFile(`${file}.continuum-backup`, original);
+  if (agent !== "kiro" && existing && !existsSync(`${file}.continuum-backup`)) await writeFile(`${file}.continuum-backup`, original);
   await mkdir(dirname(file), { recursive: true });
   await writeFile(file, next);
   return { agent, label, file, action: enable ? "written" : "removed" };
@@ -287,20 +310,22 @@ Usage: continuum <command> [options]   (add --json for machine-readable output)
   storage restore --file BACKUP_JSON --approve  Restore into a clean local runtime
   storage import-drive-backup --file BACKUP_JSON --approve  Migrate a verified Drive backup to a clean Local runtime
   storage recover-restore --project UUID --approve  Recover an interrupted restore binding
-  storage bridge --project UUID --origin ORIGIN --approve  Pair a local browser client
+  storage bridge --project UUID --origin ORIGIN --approve [--port PORT]  Pair a local browser client
+  storage bridge --setup --origin ORIGIN --approve  Set up or reuse a single Local project
   storage clients|revoke|approve-memory --project UUID [--id ID] [--approve]
-  drive connect --client-file PRIVATE_JSON [--profile NAME]  Authorize Drive app data
+  drive connect --client-file PRIVATE_JSON [--profile NAME] [--account-email EMAIL]  Authorize Drive app data
   drive status|disconnect --approve [--profile NAME]  Inspect or revoke Drive access
   drive clear-queue --approve [--project UUID] [--profile NAME]  Stop pending Drive transfers; keep content
   drive erase --project UUID --confirm UUID --approve  Erase selected Drive project and cache
   drive join --project UUID --approve [--profile NAME]  Pair this device with a Drive project
   drive sync --project UUID  Retry pending Drive events and retrieve changes
-  drive bridge --project UUID --origin ORIGIN --approve [--capture --write --review --manage-queue]  Pair browser/extension with Drive
+  drive bridge --project UUID --origin ORIGIN --approve [--port PORT --capture --write --review --manage-queue]  Pair browser/extension with Drive
   drive review-memory --project UUID --id UUID --status approved|rejected --approve  Owner review
   drive export --project UUID  Export a logical snapshot of the selected Drive cache
   drive backup --project UUID --approve  Export a native Drive event backup
   drive restore --file PRIVATE_BACKUP.json --approve  Restore native events into a clean Drive project cache
   setup-ide --approve [--hooks codex,cursor]  Install project adapters
+  --ide codex|cursor|claude|kiro  Use a separate credential and project binding
   projects                     List projects this token can access
   sync bind|start|pull|state|publish|end|flush|evidence  Versioned project synchronization
   sync bind UUID --refresh-credential  Verify and replace a Supabase project credential
@@ -392,7 +417,7 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
         if(!takeFlag(args,'--approve'))throw Error('Approve this exact client origin with --approve');
         const origin=takeOption(args,'--origin');if(!origin)throw Error('--origin is required');
         const {startLocalBridge}=await import('./localBridge.ts');
-        const bridge=await startLocalBridge({path:driveCachePath(ctx.home,credential.account_id),project,ownerToken:binding.token,origin,provider:'drive',
+        const bridge=await startLocalBridge({path:driveCachePath(ctx.home,credential.account_id),project,ownerToken:binding.token,origin,provider:'drive',port:takeBridgePort(args),
           permissions:{retrieval:true,capture:takeFlag(args,'--capture'),writing:takeFlag(args,'--write'),review:takeFlag(args,'--review'),backup:takeFlag(args,'--backup'),erase:takeFlag(args,'--erase'),clearQueue:takeFlag(args,'--manage-queue')},
           clearQueue:async()=>{
             if((await authorization.credentials()).account_id!==credential.account_id)throw Error('Drive account mismatch');
@@ -443,13 +468,14 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
       }
       if(action==='connect'){
         const clientPath=takeOption(args,'--client-file');if(!clientPath)throw Error('Provide the private Continuum Desktop OAuth JSON with --client-file');
+        const accountEmail = takeOption(args, '--account-email');
         if((await stat(clientPath)).size>16000)throw Error('OAuth configuration is too large');
         const client=parseDesktopClient(JSON.parse(await readFile(clientPath,'utf8')));
         if(process.platform==='win32'){
           try { await credentialStore.get(profile); }
           catch { throw Error('Continuum cannot access Windows Credential Manager. Verify that the Continuum Drive credential helper is permitted before authorizing Google Drive.'); }
         }
-        const result=await oauth.authorize(client,ctx.openUrl,metadata?.account_id);
+        const result=await oauth.authorize(client,ctx.openUrl,metadata?.account_id,accountEmail);
         await writePrivate(metadataPath,JSON.stringify(result));
         return {connected:true,account_id:result.account_id,scope:result.scope,profile,storage:'OS credential store',drive_sync_ready:false};
       }
@@ -503,7 +529,17 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
         if(!project||!takeFlag(args,'--approve'))throw Error('Use --project UUID --approve to recover an unfinished restore');
         return (await import('./restoreRecovery.ts')).recoverLocalRestore(ctx.home,project);
       }
-      const project = takeOption(args, '--project');
+      let project = takeOption(args, '--project');
+      const bridgeOrigin = action === 'bridge' ? takeOption(args, '--origin') : undefined;
+      const bridgePort = action === 'bridge' ? takeBridgePort(args) : undefined;
+      if (action === 'bridge' && takeFlag(args, '--setup')) {
+        if (project) throw Error('Choose either --setup or --project');
+        if (!args.includes('--approve')) throw Error('Approve Local setup and browser pairing with --approve');
+        if (!bridgeOrigin) throw Error('--origin is required');
+        const { validateBridgeOrigin } = await import('./localBridge.ts');
+        validateBridgeOrigin(bridgeOrigin);
+        project = await (await import('./localSetup.ts')).selectLocalSetupProject(ctx.home);
+      }
       const config = await readLocalConfig(ctx.home);
       if (!project || !UUID.test(project)) throw Error('Local storage requires --project UUID');
       const {readBinding}=await import('./storageBindings.ts');
@@ -523,9 +559,9 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
         await storage.call(token)('get_project_state', { project_id: project });
         if (action === 'bridge') {
           if(!takeFlag(args,'--approve')) throw Error('Approve this client origin and project with --approve');
-          const origin=takeOption(args,'--origin');if(!origin)throw Error('--origin is required');
+          const origin=bridgeOrigin;if(!origin)throw Error('--origin is required');
           const {startLocalBridge}=await import('./localBridge.ts');
-          const bridge=await startLocalBridge({path:localStoragePath(ctx.home),project,ownerToken:token,origin,permissions:{retrieval:true,capture:takeFlag(args,'--capture'),writing:takeFlag(args,'--write'),review:takeFlag(args,'--review'),backup:takeFlag(args,'--backup'),erase:takeFlag(args,'--erase')},erase:async confirmation=>{const {eraseLocalProject,forgetDestination}=await import('./storagePrivacy.ts');const active=new LocalStorage(localStoragePath(ctx.home));try{const result=eraseLocalProject(active,project,confirmation);await forgetDestination(ctx.home,token,{CONTINUUM_STORAGE_PROVIDER:'local'});return result;}finally{active.close();}}});
+          const bridge=await startLocalBridge({path:localStoragePath(ctx.home),project,ownerToken:token,origin,port:bridgePort,permissions:{retrieval:true,capture:takeFlag(args,'--capture'),writing:takeFlag(args,'--write'),review:takeFlag(args,'--review'),backup:takeFlag(args,'--backup'),erase:takeFlag(args,'--erase')},erase:async confirmation=>{const {eraseLocalProject,forgetDestination}=await import('./storagePrivacy.ts');const active=new LocalStorage(localStoragePath(ctx.home));try{const result=eraseLocalProject(active,project,confirmation);await forgetDestination(ctx.home,token,{CONTINUUM_STORAGE_PROVIDER:'local'});return result;}finally{active.close();}}});
           const stop=()=>bridge.server.close();process.once('SIGINT',stop);process.once('SIGTERM',stop);
           return {provider:'local',url:bridge.url,project_id:project,origin,pairing_code:bridge.pairCode,expires_at:bridge.expires_at,note:'Private one-use pairing code. Keep this process running. No hosted data upload.'};
         }
@@ -546,6 +582,7 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
     case '--version':return {version:JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8')).version};
     case 'configure-storage': {
       const provider = takeOption(args, '--provider') || 'supabase';
+      if (ctx.ide && provider !== "supabase") throw Error("Use the existing Local or Drive setup for that provider");
       const approved = takeFlag(args, '--approve');
       const config = await readLocalConfig(ctx.home);
       if(provider==='drive'){
@@ -588,8 +625,9 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
     case 'setup-ide': {
       if(!takeFlag(args,'--approve'))throw Error('Review setup, then pass --approve to allow project instruction/hook changes.');
       const hooks=takeOption(args,'--hooks');const remove=takeFlag(args,'--remove');
+      if (ctx.ide && hooks && hooks !== ctx.ide) throw Error("Hooks must match the selected IDE profile");
       const script=fileURLToPath(new URL('../scripts/setup-project-sync.mjs',import.meta.url));
-      const result=await ctx.exec(process.execPath,[script,`--root=${ctx.cwd}`,...(hooks?[`--hooks=${hooks}`]:[]),...(remove?['--remove']:[])]);
+      const result=await ctx.exec(process.execPath,[script,`--root=${ctx.cwd}`,...(hooks?[`--hooks=${hooks}`]:[]),...(ctx.ide?[`--ide=${ctx.ide}`]:[]),...(remove?['--remove']:[])]);
       if(result.code!==0)throw Error('IDE setup failed; check installed versions and configuration.');
       return {configured:true,details:result.stdout};
     }
@@ -605,6 +643,11 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
     case "diagnose": {
       let token: string | null = null;
       try { token = await readToken(ctx.home, ctx.env); } catch { /* ignore */ }
+      if (ctx.ide) {
+        const project = await readIdeProject(ctx.home);
+        const binding = project ? (await import("./storageBindings.ts")).readBinding(ctx.home, project) : null;
+        if (binding && binding.provider !== "supabase") token = binding.token;
+      }
       const tokenPresent = Boolean(token);
       const tokenValid = tokenPresent && /^ctm_[0-9a-f]{64}$/.test(token!);
       let connection: Record<string, unknown> | null = null;
@@ -619,7 +662,7 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
         token_hint: token ? `${token.slice(0, 8)}…` : null,
         connected: connection !== null,
         connection_error: connectionError,
-        permissions: connection ? { capture: (connection as any).capture, retrieval: (connection as any).retrieval, writing: (connection as any).writing } : null,
+        permissions: connection ? connection.permissions ?? { capture: connection.capture, retrieval: connection.retrieval, writing: connection.writing } : null,
         advice: !tokenPresent
           ? "Run `continuum login` to set a token."
           : !tokenValid
@@ -650,15 +693,18 @@ export async function runCommand(argv: string[], context: AgentCall | Partial<Cl
     case "capture": return capture(command, args, ctx);
     case "mcp": {
       const action = args.shift();
-      const agents = parseAgents(takeOption(args, "--agents"));
+      const requested = takeOption(args, "--agents");
       if (action === "list") return call("list_connections");
+      const agents = parseAgents(requested ?? ctx.ide);
+      if (agents.includes("kiro") && ctx.ide !== "kiro") throw Error("Use --ide kiro to configure Kiro's scoped MCP connection");
+      if (ctx.ide && agents.some(agent => agent !== ctx.ide)) throw Error("MCP registration must match the selected IDE profile");
       if (action === "on" || action === "off") {
-        if (action === "on" && !ctx.env.CONTINUUM_TOKEN) {
+        if (action === "on" && !ctx.env.CONTINUUM_TOKEN && !(ctx.ide && await readIdeProject(ctx.home))) {
           ctx.log("[continuum] Warning: No token found. Run `continuum login` first or set CONTINUUM_TOKEN before enabling MCP, so the server can authenticate.");
         }
-        const entry = mcpServerEntry(ctx.env);
+        const entry = mcpServerEntry(ctx.env, ctx.ide);
         const changes: McpChange[] = [];
-        for (const agent of agents) changes.push(await configureAgent(agent, ctx.home, action === "on", entry, ctx.exec));
+        for (const agent of agents) changes.push(await configureAgent(agent, ctx.installHome, action === "on", entry, ctx.exec));
         return { action, entry, changes };
       }
       throw new Error("Usage: mcp list | mcp on [--agents claude,cursor,codex] | mcp off [--agents …] | mcp serve");
@@ -741,7 +787,9 @@ async function login(args: string[], ctx: CliContext) {
   const api = takeOption(args, "--api");
   const app = takeOption(args, "--app");
   const conversationId = takeOption(args, "--conversation");
+  const projectId = takeOption(args, "--project");
   if (conversationId && !UUID.test(conversationId)) throw new Error("Use the conversation ID from Chat Links.");
+  if (projectId && !UUID.test(projectId)) throw Error("Use the project UUID from Connections");
   const tokenArgument = takeOption(args, "--token");
   let token = tokenArgument || "";
   const clipboard = takeFlag(args, "--clipboard");
@@ -769,6 +817,8 @@ async function login(args: string[], ctx: CliContext) {
   } else if (!token) {
     const url = new URL(conversationId ? "/app/connections" : terminalConnectionsPath, config.app_url || ctx.env.CONTINUUM_APP_URL || "https://continuum-omega-gold.vercel.app");
     if (conversationId) url.searchParams.set("ide_chat", conversationId);
+    if (projectId) url.searchParams.set("project", projectId);
+    if (ctx.ide) url.searchParams.set("client", ctx.ide);
     const opened = await ctx.openUrl(url.href).catch(() => false);
     ctx.log(opened ? `Opened ${url}` : `Open this page to approve terminal access: ${url}`);
     ctx.log(conversationId ? "Approve the prefilled connection in Continuum, click Copy token, then paste here and press Enter." : "Continue with your signed-in account. Approve project access and paste the terminal credential or scoped token here.");
@@ -795,27 +845,55 @@ async function login(args: string[], ctx: CliContext) {
   if (!TOKEN.test(token)) throw new Error("That is not a Continuum token. Tokens start with ctm_ followed by 64 hex characters.");
   const call = ctx.gatewayFor(token, api ? config.api_url : undefined, storage);
   const connection = (await call("test_connection")) as Record<string, unknown>;
+  if (ctx.ide && (connection.retrieval !== true || connection.global_access !== false ||
+      !Array.isArray(connection.project_ids) || connection.project_ids.length !== 1 ||
+      (projectId && connection.project_ids[0] !== projectId)))
+    throw Error("Use a read-enabled credential scoped to only this IDE's selected project");
   if (conversationId) {
     const rows = await call("get_conversation", { id: conversationId });
     if (!Array.isArray(rows) || !rows.some(row => row?.id === conversationId && Array.isArray(row.messages))) {
       throw new Error("This connection cannot read the selected chat. Check its project and conversation permissions.");
     }
   }
-  const savedToken = await readToken(ctx.home, {});
-  let device = storage || api || savedToken !== token ? null : await readDevice(ctx.home);
-  if (!device) {
-    const name = hostname().slice(0, 100) || "computer";
-    const platform = osPlatform();
-    const registered = (await call("register_device", { name, platform })) as { device_id: string };
-    device = { device_id: registered.device_id, name, platform };
+  const lockPath = join(ctx.installHome, ".continuum", "ides",
+    createHash("sha256").update(token).digest("hex") + ".login.lock");
+  if (ctx.ide) await mkdir(dirname(lockPath), { recursive: true, mode: 0o700 });
+  const lock = ctx.ide ? await open(lockPath, "wx", 0o600).catch(error => {
+    if (error.code === "EEXIST") throw Error("Another login with this credential is finishing. Try again after it exits.");
+    throw error;
+  }) : undefined;
+  try {
+    if (ctx.ide) {
+      for (const ide of ideProfiles) {
+        if (ide !== ctx.ide && await readToken(ideProfileHome(ctx.installHome, ide), {}) === token)
+          throw Error("This credential already belongs to another IDE. Create a separate scoped credential.");
+      }
+    }
+    const savedToken = await readToken(ctx.home, {});
+    let device = storage || api || savedToken !== token ? null : await readDevice(ctx.home);
+    if (!device) {
+      const name = [hostname() || "computer", ctx.ide].filter(Boolean).join(" / ").slice(0, 100);
+      const platform = osPlatform();
+      const registered = (await call("register_device", { name, platform })) as { device_id: string };
+      device = { device_id: registered.device_id, name, platform };
+    }
+    await writePrivate(paths.config, JSON.stringify(config, null, 2) + "\n");
+    await writePrivate(paths.device, JSON.stringify(device, null, 2) + "\n");
+    await writePrivate(paths.token, `${token}\n`);
+    return { logged_in: true, connection: { id: connection.id, provider: connection.provider }, device_id: device.device_id, token_file: paths.token };
+  } finally {
+    if (lock) {
+      await lock.close();
+      await rm(lockPath, { force: true });
+    }
   }
-  await writePrivate(paths.token, `${token}\n`);
-  await writePrivate(paths.config, JSON.stringify(config, null, 2) + "\n");
-  await writePrivate(paths.device, JSON.stringify(device, null, 2) + "\n");
-  return { logged_in: true, connection: { id: connection.id, provider: connection.provider }, device_id: device.device_id, token_file: paths.token };
 }
 
 async function logout(ctx: CliContext) {
+  if (ctx.ide) {
+    const disconnected = await disconnectRuntimeIde(ctx.home, ctx.installHome, ctx.ide);
+    if (disconnected) return disconnected;
+  }
   const paths = statePaths(ctx.home);
   const token=await readToken(ctx.home,ctx.env);
   const env=await gatewayEnv(ctx.home,ctx.env,token);
@@ -965,6 +1043,8 @@ function toContext(context: AgentCall | Partial<CliContext>): CliContext {
   return {
     call,
     home: base.home ?? homedir(),
+    installHome: base.installHome ?? base.home ?? homedir(),
+    ide: base.ide,
     cwd: base.cwd ?? process.cwd(),
     env: base.env ?? process.env,
     openUrl: base.openUrl ?? openInBrowser,
@@ -978,14 +1058,34 @@ function toContext(context: AgentCall | Partial<CliContext>): CliContext {
 export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env, home = homedir()) {
   const args = [...argv];
   const json = takeFlag(args, "--json");
+  const requestedIde = takeOption(args, "--ide");
+  const ide = requestedIde === undefined ? undefined : parseIdeProfile(requestedIde);
   const [command, sub] = args;
+  const installHome = home;
+  if (ide) {
+    if (!command || !["login", "logout", "configure-storage", "mcp", "sync", "setup-ide", "diagnose", "diagnostics"].includes(command))
+      throw Error("This command does not use an IDE profile");
+    if (command === "mcp" && args.some(arg => arg === "--connection" || arg.startsWith("--connection=")))
+      throw Error("Choose an IDE profile or a Local connection ID");
+    home = ideProfileHome(home, ide);
+    env = Object.fromEntries(Object.entries(env).filter(([key]) =>
+      !key.startsWith("CONTINUUM_") || key === "CONTINUUM_SYNC_HOOK_ACTIVE" || key === "CONTINUUM_APP_URL"));
+  }
   const genv = await gatewayEnv(home, env);
-  const bound=findProjectConfig(process.cwd())?.config.project;
+  const bound=ide ? undefined : findProjectConfig(process.cwd())?.config.project;
   if(bound&&UUID.test(bound))genv.CONTINUUM_BOUND_PROJECT=bound;
-  const lazyCall: AgentCall = (operation, payload) => createGateway(genv)(operation, payload);
+  const profileGateway = ide ? createIdeProjectGateway(home, installHome, ide, genv) : undefined;
+  const selectedEnv = { ...genv };
+  if (ide) delete selectedEnv.CONTINUUM_ROUTING_HOME;
+  const useBoundGateway = ide && ((command === "sync" && sub !== "bind") || command === "diagnose" ||
+    command === "diagnostics" || (command === "mcp" && sub === "serve"));
+  const lazyCall: AgentCall = (operation, payload) =>
+    (useBoundGateway && profileGateway ? profileGateway : createGateway(selectedEnv))(operation, payload);
   const ctx = toContext({
     call: lazyCall,
     home,
+    installHome,
+    ide,
     env: command === "login" ? env : genv,
     gatewayFor: (token, apiUrl, storage) => (operation, payload) => {
       if (storage) {
@@ -1006,7 +1106,7 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env,
     const connectionRequested = args.includes("--connection");
     const connection = takeOption(args, "--connection");
     if (connectionRequested && !connection) throw Error("Provide a client connection ID");
-    if (!connection && !genv.CONTINUUM_TOKEN) {
+    if (!connection && !ide && !genv.CONTINUUM_TOKEN) {
       console.error("[continuum] Warning: No token found. Run `continuum login` first or set CONTINUUM_TOKEN. The MCP server will start but all calls will fail until a token is configured.");
     }
     const [{ createMemoryServer }, { StdioServerTransport }] = await Promise.all([
@@ -1015,8 +1115,8 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv = process.env,
     if (!connection) await heartbeat(ctx);
     const target = connection
       ? (await import("./localProjectConnections.ts")).localProjectClientGateway(home, connection)
-      : createGateway(genv);
-    await createMemoryServer(target).connect(new StdioServerTransport());
+      : profileGateway ?? createGateway(genv);
+    await createMemoryServer(target, Boolean(ide)).connect(new StdioServerTransport());
     return;
   }
   const dryRun = args.includes("--dry-run");

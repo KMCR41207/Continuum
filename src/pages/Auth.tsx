@@ -57,12 +57,12 @@ export function AuthPage({
           email,
           password,
           options: {
-            emailRedirectTo: window.location.origin + "/app",
+            emailRedirectTo: window.location.origin + "/auth/confirm",
             data: { full_name: form.get("name") },
           },
         });
         if (error) throw error;
-        setNotice("Check your email for a confirmation link, then sign in.");
+        setNotice("Open the confirmation link in your email. After confirming, sign in to continue setup. You can use another device.");
       } else if (mode === "signin") {
         const { error } = await db().auth.signInWithPassword({
           email,
@@ -84,7 +84,10 @@ export function AuthPage({
         setNotice("Your password has been updated.");
       }
     } catch (e) {
-      setError(errorMessage(e));
+      const code = typeof e === "object" && e !== null && "code" in e ? e.code : null;
+      setError(code === "email_address_not_authorized"
+        ? "Account confirmation email could not be sent. The website's email service is not configured for public addresses. Try an available social sign-in option or contact Continuum support."
+        : errorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -257,6 +260,74 @@ export function AuthPage({
       </div>
     </div>
   );
+}
+
+export function EmailConfirmation() {
+  const [confirmation] = useState(() => {
+    const parameters = new URLSearchParams(window.location.search);
+    return {
+      tokenHash: parameters.get("type") === "email" ? parameters.get("token_hash") : null,
+      failed: hasOAuthError(window.location.search, window.location.hash),
+    };
+  });
+  const { session, loading } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<"confirmed" | "invalid" | null>(null);
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    if (confirmation.tokenHash)
+      window.history.replaceState(window.history.state, "", "/auth/confirm");
+  }, [confirmation.tokenHash]);
+  async function confirm() {
+    if (!confirmation.tokenHash || busy) return;
+    setBusy(true);
+    try {
+      const { error } = await db().auth.verifyOtp({ type: "email", token_hash: confirmation.tokenHash });
+      setResult(error ? "invalid" : "confirmed");
+    } catch {
+      setResult("invalid");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function resend(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const email = String(new FormData(event.currentTarget).get("email"));
+    setBusy(true);
+    try {
+      const { error } = await db().auth.resend({
+        type: "signup", email,
+        options: { emailRedirectTo: window.location.origin + "/auth/confirm" },
+      });
+      setNotice(error ? "Unable to resend right now. Wait before trying again." : "If confirmation is pending, check your email for the new link.");
+    } catch {
+      setNotice("Unable to resend right now. Wait before trying again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (result === "confirmed") return <Navigate to="/app" replace />;
+  return <main className="auth-callback">
+    <Brand />
+    <h1>Confirm your email</h1>
+    {confirmation.tokenHash && !result && !confirmation.failed
+      ? <><p>Confirm your email to continue setting up your Continuum account on this device.</p>
+        <button className="button" disabled={busy || loading} onClick={() => void confirm()}>{busy ? "Confirming…" : "Confirm email"}</button></>
+      : <><p>The link may have expired, already been used, or opened in a different browser. If your email is confirmed, sign in to continue. Otherwise request a new confirmation.</p>
+        {session ? <><p>Signed in as {session.user.email}. You can continue with this account or switch accounts.</p>
+          <Link className="button" to="/app">Continue setup</Link>
+          <button className="button secondary" onClick={async () => {
+          const { error } = await db().auth.signOut({ scope: "local" });
+          if (!error) window.location.replace("/signin");
+          else setNotice("Could not switch accounts. Try again.");
+        }}>Switch account</button></> : <Link className="button" to="/signin">Sign in</Link>}
+        <form onSubmit={resend}>
+          <label>Email<input type="email" name="email" autoComplete="email" required /></label>
+          <button className="button secondary" disabled={busy}>Resend confirmation</button>
+        </form>
+        {notice && <Notice>{notice}</Notice>}
+        <p><Link to="/signup">Return to sign up</Link></p></>}
+  </main>;
 }
 
 export function OAuthCallback() {

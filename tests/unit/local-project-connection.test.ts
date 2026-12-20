@@ -10,6 +10,59 @@ import { LocalStorage, localStoragePath } from "../../server/localStorage";
 import { readBinding } from "../../server/storageBindings";
 import { runCommand } from "../../server/cli";
 import { manageLocalProjectClients, manageLocalProjectLink } from "../../server/localProjectConnections";
+import { createIdeProjectGateway, ideProfileHome } from "../../server/ideProfiles";
+
+it("binds a Local project to independent IDE profiles with explicit write permission", async () => {
+  const home = await mkdtemp(join(tmpdir(), "continuum-local-ide-"));
+  const client = new Client({ name: "kiro-runtime-profile-test", version: "1" });
+  try {
+    const context = { installHome: home, cwd: home, env: {} };
+    const { project_id } = await runCommand(["configure-storage", "--provider", "local", "--approve"], { ...context, home }) as { project_id: string };
+    const writerHome = ideProfileHome(home, "kiro");
+    const readerHome = ideProfileHome(home, "codex");
+    const bind = ["sync", "bind", project_id, "--provider", "local", "--approve"];
+    await runCommand([...bind, "--write"], { ...context, home: writerHome, ide: "kiro" });
+    await runCommand(bind, { ...context, home: readerHome, ide: "codex" });
+    const writer = createIdeProjectGateway(writerHome, home, "kiro", {});
+    const reader = createIdeProjectGateway(readerHome, home, "codex", {});
+    const session_id = randomUUID();
+    await expect(reader("start_session", { session_id })).rejects.toThrow(/writing/i);
+    await writer("start_session", { session_id });
+    const checkpoint = { session_id, idempotency_key: randomUUID(), base_revision: 0, progress: { summary: "Local IDE checkpoint" } };
+    expect(await writer("publish_progress", checkpoint)).toMatchObject({ revision: 1, persisted: true });
+    expect(await reader("get_project_state")).toMatchObject({ revision: 1, updates: [{ payload: { summary: "Local IDE checkpoint" } }] });
+    const entry = pathToFileURL(resolve("server/cli.ts")).href;
+    const script = `import { main } from ${JSON.stringify(entry)}; await main(["mcp","serve","--ide","kiro"], {}, ${JSON.stringify(home)});`;
+    await client.connect(new StdioClientTransport({
+      command: process.execPath,
+      args: ["--input-type=module", "--eval", script],
+      stderr: "pipe",
+    }));
+    const connection = await client.callTool({ name: "test_connection", arguments: {} });
+    expect(connection.isError).not.toBe(true);
+    expect(connection.content).toEqual([expect.objectContaining({ text: expect.stringContaining(project_id) })]);
+    const readback = await client.callTool({ name: "get_project_state", arguments: {} });
+    expect(readback.isError).not.toBe(true);
+    expect(readback.content).toEqual([expect.objectContaining({ text: expect.stringContaining("Local IDE checkpoint") })]);
+    await runCommand(bind, { ...context, home: writerHome, ide: "kiro" });
+    await expect(writer("start_session", { session_id: randomUUID() })).rejects.toThrow(/writing/i);
+    expect(await reader("get_project_state")).toMatchObject({ revision: 1 });
+    const oldBinding = readBinding(writerHome, project_id)!;
+    await expect(runCommand(["logout"], { ...context, home: writerHome, ide: "kiro" })).resolves.toMatchObject({ revoked: true });
+    await expect(writer("get_project_state")).rejects.toThrow(/bind a project/i);
+    const database = new LocalStorage(localStoragePath(home));
+    try {
+      await expect(database.call(oldBinding.token)("get_project_state", { project_id })).rejects.toThrow(/revoked/i);
+    } finally { database.close(); }
+    expect(await reader("get_project_state")).toMatchObject({ revision: 1 });
+    await runCommand([...bind, "--write"], { ...context, home: writerHome, ide: "kiro" });
+    expect(readBinding(writerHome, project_id)?.token === oldBinding.token).toBe(false);
+    expect(await writer("get_project_state")).toMatchObject({ revision: 1 });
+  } finally {
+    await client.close();
+    await rm(home, { recursive: true, force: true });
+  }
+});
 
 it("uses a revocable setup link to scope fresh stdio clients, verify progress and deny cross-project reads", async () => {
   const home = await mkdtemp(join(tmpdir(), "continuum-project-link-"));

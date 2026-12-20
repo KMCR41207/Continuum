@@ -7,6 +7,11 @@ test("installs through a browser prompt when available and reloads for updates",
   await expect(page.getByText("Add to Home Screen", { exact: false }).first()).toBeVisible();
   const config = JSON.parse(await readFile("vercel.json", "utf8"));
   const fallback = new RegExp("^" + config.rewrites[0].source + "$");
+  expect(config.trailingSlash).toBe(false);
+  expect(fallback.test("/help")).toBe(true);
+  expect(fallback.test("/auth/confirm")).toBe(true);
+  for (const staticPath of ["/help/setup.webm", "/downloads/extension.zip", "/models/scene.glb", "/textures/cover.png", "/fonts/text.woff2", "/favicon.svg"])
+    expect(fallback.test(staticPath)).toBe(false);
   expect(fallback.test("/install")).toBe(true);
   expect(fallback.test("/manifest.webmanifest")).toBe(false);
   const manifest = await (await page.request.get("/manifest.webmanifest")).json();

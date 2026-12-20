@@ -27,6 +27,26 @@ it('rejects web client configuration, denied browser startup and broader scopes'
  expect(parseDesktopClient({installed:client})).toEqual(client);
  const oauth=new DriveOAuth(memoryStore(),'qa');await expect(oauth.authorize(client,async()=>false)).rejects.toThrow(/browser/);
 });
+it('saves a new Drive profile only for the requested Google email', async () => {
+ const store = memoryStore();
+ let emailAddress = 'other@example.com';
+ const fetcher: typeof fetch = async input => String(input).includes('/about?')
+  ? Response.json({ user: { permissionId: 'fixture-account', emailAddress } })
+  : Response.json({ access_token: 'fixture-access', refresh_token: 'fixture-refresh', expires_in: 3600, scope: driveScope });
+ const oauth = new DriveOAuth(store, 'qa', fetcher);
+ const open = async (href: string) => {
+  const authorization = new URL(href);
+  const callback = new URL(authorization.searchParams.get('redirect_uri')!);
+  callback.search = new URLSearchParams({ code: 'fixture-code', state: authorization.searchParams.get('state')! }).toString();
+  expect((await fetch(callback)).status).toBe(200);
+  return true;
+ };
+ await expect(oauth.authorize(client, open, undefined, 'requested@example.com')).rejects.toThrow(/requested Google account/i);
+ expect(await store.get('qa')).toBeNull();
+ emailAddress = 'Requested@example.com';
+ await expect(oauth.authorize(client, open, undefined, 'requested@example.com')).resolves.toMatchObject({ connected: true, account_id: 'fixture-account' });
+ expect(await oauth.credentials()).not.toHaveProperty('emailAddress');
+});
 it('F06: disconnect clears OS-stored credentials even when remote revocation is unavailable and reports it honestly',async()=>{
  const store=memoryStore();await store.set('qa',JSON.stringify({access_token:'fixture',refresh_token:'fixture',expires_at:Date.now()+10000,account_id:'qa',client,scope:driveScope}));
  const oauth=new DriveOAuth(store,'qa',async()=>{throw Error('offline');});

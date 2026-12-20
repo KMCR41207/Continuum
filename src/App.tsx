@@ -24,6 +24,7 @@ const PolicyPage   = lazy(() => import("./pages/PublicPages").then((m) => ({ def
 
 const AuthPage     = lazy(() => import("./pages/Auth").then((m) => ({ default: m.AuthPage })));
 const OAuthCallback = lazy(() => import("./pages/Auth").then((m) => ({ default: m.OAuthCallback })));
+const EmailConfirmation = lazy(() => import("./pages/Auth").then((m) => ({ default: m.EmailConfirmation })));
 const LocalAccess  = lazy(() => import("./pages/LocalAccess").then((m) => ({ default: m.LocalAccess })));
 const LocalWorkspace = lazy(() => import("./pages/LocalWorkspace").then(m => ({default:m.LocalWorkspace})));
 const ProjectConnection = lazy(() => import("./pages/ProjectConnection").then(m => ({default:m.ProjectConnection})));
@@ -52,7 +53,7 @@ const SecurityPage = lazy(() => import("./pages/app/ProductPages").then((m) => (
 // Minimal fallback shown while a lazy chunk is downloading (no layout shift).
 export function App() {
   const location = useLocation();
-  if (location.pathname !== "/auth/callback" && hasOAuthError(location.search, location.hash))
+  if (!["/auth/callback", "/auth/confirm", "/storage"].includes(location.pathname) && hasOAuthError(location.search, location.hash))
     return <Navigate to={`/auth/callback${location.search}${location.hash}`} replace />;
   return (
     <Suspense fallback={<PageLoading />}>
@@ -81,6 +82,7 @@ export function App() {
         <Route path="reset-password" element={<AuthPage mode="reset" />} />
         <Route path="auth/password" element={<AuthPage mode="password" />} />
         <Route path="auth/callback" element={<OAuthCallback />} />
+        <Route path="auth/confirm" element={<EmailConfirmation />} />
         <Route path="storage" element={<StorageSetupPage />} />
         <Route path="local" element={<LocalWorkspace />} />
         <Route path="connect/p/:descriptor" element={<ProjectConnection />} />
