@@ -4,6 +4,14 @@ The account and personal database have different authentication sessions. Keep t
 
 On December 20, the live account project's Site URL was correctly set to the production website. Its seven redirect URLs included the existing OAuth and password callbacks, but not `/auth/confirm`. Custom SMTP was disabled and the template editor requires it. Supabase's [default SMTP service](https://supabase.com/docs/guides/auth/auth-smtp) only delivers to organization members, so public signup cannot pass acceptance until an authorized email sender is configured. Free Supabase supports custom SMTP. Do not disable email confirmation or open project membership to public users.
 
+## Staging rollout status
+
+The isolated [staging website](https://continuum-v04-qa-staging.vercel.app) is deployed at `927f3df` using disposable Supabase project `esenwnpjykdhbzxpdroh`. Its Site URL and exact `/auth/confirm`, `/auth/callback`, `/auth/password` and `/storage` redirect URLs have been saved. The deployed callback and public routes passed clean-browser navigation. A fresh signup with real email delivery remains pending.
+
+Resend is signed in on its Free plan (100 messages daily, 3,000 monthly). No sending domain was registered. The owner needs to identify an existing domain they control and authorize its DNS verification. Use a dedicated sending subdomain and the DNS records provided by Resend. The organization-wide Supabase integration was cancelled because of its broad permissions. Configure SMTP separately on staging and production using independently scoped sending-only keys.
+
+After domain verification, set the sender to an address on the verified domain, sender name to Continuum, SMTP host to `smtp.resend.com`, port to `587` (STARTTLS), username to `resend`, and password to the appropriate private sending key in the Supabase dashboard. Disable email click tracking for authentication links. Keep credentials out of Git and chat. Configure the template below on staging first and verify actual delivery and confirmation before updating production. [Resend SMTP settings](https://resend.com/docs/send-with-smtp) · [Supabase custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp)
+
 ## Continuum account project
 
 In the account project's Authentication URL settings, set the Site URL to the published Continuum origin and allow its exact `/auth/confirm`, `/auth/callback` and `/auth/password` URLs. Preserve the existing approved development origins. For cross-device confirmation, use this **Confirm signup** email template link:
