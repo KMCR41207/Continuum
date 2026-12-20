@@ -2,9 +2,10 @@
   "framework": "vite",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "trailingSlash": false,
   "rewrites": [
     {
-      "source": "/((?!(?:assets|downloads|help)/|manifest\\.webmanifest$|app-icon-(?:192|512)\\.png$).*)",
+      "source": "/((?!(?:assets|downloads|help|brand|fonts|models|textures)/|manifest\\.webmanifest$|favicon\\.svg$|app-icon-(?:192|512)\\.png$).*)",
       "destination": "/index.html"
     }
   ],
