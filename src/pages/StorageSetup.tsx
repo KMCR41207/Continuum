@@ -1,9 +1,10 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useLocation } from "react-router-dom";
 import { useWebsiteAccount } from "../components/PersonalStorageGate";
 import { TerminalAccount } from "../components/TerminalAccount";
 import { projectConnectionId, terminalConnectionsPath } from "../lib/terminalLogin";
 import { Brand, Notice } from "../components/ui";
+import { hasOAuthError } from "../lib/socialAuth";
 import {
   createStorageClient,
   readStorageConnection,
@@ -22,7 +23,21 @@ export function StorageSetup({ accountId, accountEmail }: { accountId: string; a
   const terminalLogin = new URLSearchParams(search).get("ide_login") === "1";
   const [saved] = useState(() => readStorageConnection(accountId));
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState(() => {
+    if (hasOAuthError(window.location.search, window.location.hash))
+      return "The database confirmation link may have expired or already been used. If your email is confirmed, sign in and connect below; otherwise request a new confirmation in your database project.";
+    if (new URLSearchParams(window.location.search).has("code"))
+      return "Continue by signing in to your personal database. On a new device, enter your project URL and publishable key again.";
+    return "";
+  });
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("code") || hasOAuthError(url.search, url.hash)) {
+      for (const key of ["code", "error", "error_code", "error_description"]) url.searchParams.delete(key);
+      url.hash = "";
+      window.history.replaceState(window.history.state, "", url.pathname + url.search);
+    }
+  }, []);
   const [busy, setBusy] = useState(false);
   const [schemaBusy, setSchemaBusy] = useState(false);
   async function downloadSchema() {
@@ -111,8 +126,11 @@ export function StorageSetup({ accountId, accountEmail }: { accountId: string; a
     } catch (e) {
       const message =
         e instanceof Error ? e.message : "Storage connection failed.";
+      const code = typeof e === "object" && e !== null && "code" in e ? e.code : null;
       setError(
-        /email rate limit/i.test(message)
+        code === "email_address_not_authorized"
+          ? "Your personal Supabase project's default email service only sends to organization members. Configure an email sender in that project's Authentication settings, then resend confirmation."
+          : /email rate limit/i.test(message)
           ? "Your database provider has temporarily limited confirmation emails. Check your inbox and spam for an earlier confirmation. Avoid repeated signup attempts; try again after the provider's limit resets."
           : /invalid login credentials/i.test(message)
             ? "The email or password was not accepted by your personal database. If this is your first visit, choose Create database account. Use that account's password, not your Supabase administrator password."
@@ -150,15 +168,14 @@ export function StorageSetup({ accountId, accountEmail }: { accountId: string; a
           <summary>Local Storage — Beginner</summary>
           <p>Setup: Low. Data location: This device. Offline: Local agents. Cross-device: None by default. Concurrency: Local transactions with serialized writes.</p>
           <ul><li>No cloud database or hosted account required for supported local operations.</li><li>Device loss can lose local-only data: export a backup.</li><li>Pair the browser with an explicitly approved local runtime. The runtime must stay running; extension acceptance testing is pending.</li></ul>
-          <p>This is unreleased source functionality. The published 0.3.0 package does not include Local storage.</p>
-          <pre><code>continuum configure-storage --provider local --approve --name "My project"</code></pre>
+          <p>Follow the guided installation, connection and verification steps. Local storage requires Continuum 0.4.0 or later.</p>
           <a className="button secondary" href="/local">Set up Local Storage</a>
         </details>
         <details>
-          <summary>Google Drive — Beginner · source preview</summary>
+          <summary>Google Drive — Experimental</summary>
           <p>The source preview uses your Google account's app-specific drive.appdata storage, a local cache and pending uploads. It does not upload the live SQLite database.</p>
           <p>Setup: Google consent plus runtime pairing. Data ownership: your Google account. Offline: cached reads and queued writes on this device. Cross-device: eventual synchronization when online; concurrent versions are retained for review.</p>
-          <ul><li>Uses your Drive storage and API quotas.</li><li>Requires Google consent and a supported OS credential store.</li><li>Live Google authorization, cross-device acceptance and public OAuth release are still pending. The published 0.3.0 package does not include this provider.</li></ul>
+          <ul><li>Uses your Drive storage and API quotas.</li><li>Requires Google consent and a supported OS credential store.</li><li>Cross-device and independent account acceptance remain experimental. Google OAuth test access is required.</li></ul>
           <a className="button secondary" href="/local?provider=drive">Connect an authorized Drive runtime</a>
         </details>
         <details>
