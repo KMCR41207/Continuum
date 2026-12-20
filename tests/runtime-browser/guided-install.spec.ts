@@ -9,9 +9,11 @@ import { DatabaseSync } from "node:sqlite";
 for (const automatic of [false, true]) test(`fresh installed runtime guides a new browser through Local setup${automatic ? " with the terminal connection link" : ""}`, async ({ page }) => {
   const cli = process.env.CONTINUUM_TEST_INSTALLED_CLI;
   test.skip(!cli, "Set CONTINUUM_TEST_INSTALLED_CLI to a clean installed package's CLI file.");
+  const origin = process.env.CONTINUUM_TEST_WEB_ORIGIN ?? "http://127.0.0.1:5177";
+  if (origin.startsWith("https://")) await page.context().grantPermissions(["local-network-access"], { origin });
   const home = await mkdtemp(join(tmpdir(), "continuum-guided-install-"));
   const env = { ...process.env, USERPROFILE: home, CONTINUUM_TOKEN: undefined, CONTINUUM_API_URL: undefined, CONTINUUM_SUPABASE_URL: undefined, CONTINUUM_SUPABASE_KEY: undefined };
-  const args = ["storage", "bridge", "--setup", "--origin", "http://127.0.0.1:5177", "--port", "3103", "--approve", "--write", "--review"];
+  const args = ["storage", "bridge", "--setup", "--origin", origin, "--port", "3103", "--approve", "--write", "--review"];
   const launchScript = `import {pathToFileURL} from 'node:url';
 const {runCommand} = await import(pathToFileURL(process.argv[1]).href);
 let openedUrl;
@@ -48,7 +50,7 @@ console.log(JSON.stringify({...result,openedUrl}));`;
       await expect(page).toHaveURL(/\/local$/);
       await expect(page.getByLabel("Pairing code", { exact: true })).toHaveCount(0);
     } else {
-      await page.goto("/local");
+      await page.goto(`${origin}/local`);
       await expect(page.getByRole("heading", {name:"1. Install"})).toBeVisible();
       await expect(page.getByRole("heading", {name:"2. Connect"})).toBeVisible();
       await page.getByLabel("Runtime address").fill(pairing.url);
@@ -58,7 +60,7 @@ console.log(JSON.stringify({...result,openedUrl}));`;
     }
     await page.getByRole("button", {name:"Connect selected storage"}).click();
     await expect(page.getByRole("heading", {name:"Overview", exact:true})).toBeVisible();
-    await page.goto("/app/projects");
+    await page.goto(`${origin}/app/projects`);
     await expect(page.getByRole("heading", {name:"Local project", exact:true, level:2})).toBeVisible();
     const db = new DatabaseSync(join(home, "AppData", "Local", "Continuum", "storage.sqlite"), {readOnly:true});
     try {

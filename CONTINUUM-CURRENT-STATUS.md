@@ -15,6 +15,7 @@ Updated 20 December 2026. The reviewed v0.4 release candidate was deployed to is
 - Default runtime links now use `https://continuum.stackweb.net`. Existing configured origins remain supported.
 - Production build and typecheck passed. Ten Local bridge/storage unit tests and nine public-runtime/project-sync tests passed. Chromium passed the one-click bridge case and both fresh installed-package journeys (manual and terminal-generated connection link). The first browser run used a stale build and failed the new UI assertion; rebuilding resolved it. The actual OS browser opener was represented by an injected callback in the installed-package test.
 - The refreshed unpublished npm v0.4.0 archive contains 40 entries, SHA-256 `58b46d81aa37347f5c1cdf13e1716e87d7d1cecbba86b6191d3f785f80d31dc7`.
+- Staging deployment `dpl_2UZURQfWAgtBxf17B8Zp1qEZ1bCj` reached READY at `184b220d8f4e82c238c8cde4175c9886eee1cea6`. The same fresh installed-package terminal-generated link test passed on the public HTTPS staging URL, including scoped Local Network Access, one-click approval, project creation and independent SQLite readback.
 
 ## December 20 staging and production migration continuation
 
