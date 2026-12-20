@@ -907,7 +907,7 @@ function HostedConnections() {
                   login. Enter this scoped token only in the private prompt.
                 </p>
                 <pre>
-                  {'npm install -g "@manicharan.reddy/continuum@0.3.0"\ncontinuum login\ncontinuum diagnose'}
+                  {'npm install -g "@manicharan.reddy/continuum@0.4.0"\ncontinuum login\ncontinuum diagnose'}
                 </pre>
                 <p>
                   <Link to={setupProject ? `/app/tools?tool=mcp&project=${setupProject.id}&client=${projectClient}` : "/app/tools?tool=mcp"}>Tools setup</Link> provides

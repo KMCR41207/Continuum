@@ -18,7 +18,7 @@ export function Help() {
     </section>
     <section className="help-tool-videos" aria-labelledby="tool-videos-title">
       <h2 id="tool-videos-title">A separate video for each setup</h2>
-      <p>Choose your setup below. Each recording has English captions, downloadable video and written steps. The original complete walkthrough remains above.</p>
+      <p>These recordings demonstrate version 0.3.0. Use the updated 0.4.0 written commands for independent IDE credentials and guided local storage. Each recording includes English captions and a downloadable video.</p>
       <nav className="help-chapters" aria-label="Setup videos">
         {setupTutorials.map(tutorial => <a key={tutorial.id} href={`#video-${tutorial.id}`}>{tutorial.title}</a>)}
       </nav>
@@ -42,13 +42,13 @@ export function Help() {
       </section>
       <section id="help-install"><h2>3. Install the published CLI</h2>
         <p>Install Node.js 22.16 or newer, then open a terminal. These commands work in PowerShell, macOS and Linux shells; installation has been verified on Windows.</p>
-        <pre className="standalone-code"><code>{'npm install -g "@manicharan.reddy/continuum@0.3.0"\ncontinuum --version'}</code></pre>
-        <p>The version should be 0.3.0. Installation adds the <code>continuum</code> command. It does not start chat capture or change IDE settings.</p>
+        <pre className="standalone-code"><code>{'npm install -g "@manicharan.reddy/continuum@0.4.0"\ncontinuum --version'}</code></pre>
+        <p>The version should be 0.4.0. Installation adds the <code>continuum</code> command. It does not start chat capture or change IDE settings.</p>
       </section>
       <section id="help-connect"><h2>4. Sign in, bind the project and connect an IDE</h2>
-        <p>For personal storage, run the first command with your own public connection values before login. Remove obsolete CONTINUUM_API_URL environment overrides so they do not select another destination.</p>
-        <pre className="standalone-code"><code>{'continuum configure-storage --url <YOUR_SUPABASE_URL> --key <YOUR_PUBLISHABLE_KEY>\ncontinuum login\ncontinuum sync bind <YOUR_PROJECT_UUID>\ncontinuum mcp on --agents codex,cursor\ncontinuum setup-ide --approve --hooks codex,cursor\ncontinuum diagnose'}</code></pre>
-        <p>Run these from your project folder. Replace the placeholders; do not paste the angle brackets literally. Enter your scoped token only in the private CLI login prompt. <Link to="/app/tools?tool=mcp">Tools setup</Link> supplies the UUID and commands for your selected project.</p>
+        <p>For Personal Supabase, choose your IDE and project on <Link to="/app/tools?tool=mcp">Tools setup</Link>, authorize its own connection and copy the terminal credential. For Local storage, follow the <Link to="/local">guided Local storage setup</Link>.</p>
+        <pre className="standalone-code"><code>{'continuum login --ide codex --project YOUR_PROJECT_UUID\ncontinuum sync bind YOUR_PROJECT_UUID --ide codex\ncontinuum mcp on --ide codex\ncontinuum setup-ide --approve --ide codex --hooks codex\ncontinuum sync pull --ide codex'}</code></pre>
+        <p>Run the generated commands from your project folder and paste the terminal credential only into the private login prompt. Repeat with an independent credential for each IDE.</p>
         <p>Restart the IDE. In Codex, open <code>/hooks</code> and review/trust the exact Continuum hooks. Setup preserves unrelated MCP entries. Claude Code needs its installed CLI; Kiro registration is manual and uses <code>continuum mcp serve</code>.</p>
       </section>
       <section id="help-verify"><h2>5. Confirm that sharing works</h2>
