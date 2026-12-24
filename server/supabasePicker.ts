@@ -1,0 +1,86 @@
+import { createHash, randomBytes } from "node:crypto";
+import { validateStorageConnection } from "../src/lib/storageConnection.ts";
+
+const api = "https://api.supabase.com/v1";
+const nonce = () => randomBytes(32).toString("base64url");
+type Grant = { owner: string; origin: string; expires: number } & (
+  | { verifier: string }
+  | { access: string; refs: Set<string> }
+);
+
+export function createSupabasePicker(env: NodeJS.ProcessEnv, request = fetch) {
+  const grants = new Map<string, Grant>();
+  const expired = { status: 400, data: { error: "Authorization expired. Connect Supabase again." } };
+  function retain(id: string, grant: Grant) {
+    grants.set(id, grant);
+    setTimeout(() => grants.delete(id), grant.expires - Date.now()).unref();
+  }
+  async function json(path: string, options: RequestInit) {
+    const response = await request(api + path, {
+      ...options, redirect: "error", signal: AbortSignal.timeout(12000),
+    });
+    if (!response.ok) throw Error("Provider request failed");
+    return response.json();
+  }
+  return async (owner: string, origin: string, body: Record<string, unknown>) => {
+    const client = env.SUPABASE_MANAGEMENT_CLIENT_ID;
+    const secret = env.SUPABASE_MANAGEMENT_CLIENT_SECRET;
+    if (!origin || !env.APP_ORIGIN?.split(",").some(o => o.trim() === origin) ||
+        !/^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))
+      return { status: 403, data: { error: "Website origin denied." } };
+    if (!client || !secret || grants.size >= 500)
+      return { status: 503, data: { error: "Supabase project selection is unavailable. Use manual setup." } };
+    const redirect_uri = origin + "/storage";
+    if (body.action === "start") {
+      const state = "ctm-picker-" + nonce();
+      const verifier = nonce();
+      retain(state, { owner, origin, verifier, expires: Date.now() + 600000 });
+      const query = new URLSearchParams({
+        client_id: client, response_type: "code", state, redirect_uri,
+        code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+        code_challenge_method: "S256",
+      });
+      return { status: 200, data: { authorize: api + "/oauth/authorize?" + query, state } };
+    }
+    const id = String(body.state);
+    const grant = grants.get(id);
+    if (!grant || grant.owner !== owner || grant.origin !== origin || grant.expires <= Date.now()) return expired;
+    grants.delete(id);
+    try {
+      if (body.action === "list" && "verifier" in grant && typeof body.code === "string" && body.code) {
+        const token = await json("/oauth/token", {
+          method: "POST",
+          headers: { Authorization: "Basic " + Buffer.from(client + ":" + secret).toString("base64") },
+          body: new URLSearchParams({ grant_type: "authorization_code", code: body.code,
+            redirect_uri, code_verifier: grant.verifier }),
+        });
+        const access = token.access_token;
+        if (!access || typeof access !== "string") throw Error();
+        const rows = await json("/projects", { headers: { Authorization: "Bearer " + access } });
+        const projects: { ref: string; name: string; region: string }[] = [];
+        for (const row of rows) {
+          const ref = row.ref ?? row.id;
+          if (typeof ref !== "string" || !/^[a-z0-9]{20}$/.test(ref) ||
+              env.SUPABASE_URL === "https://" + ref + ".supabase.co") continue;
+          projects.push({ ref, name: String(row.name), region: String(row.region ?? "") });
+        }
+        const handle = nonce();
+        if (projects.length) retain(handle, { owner, origin, access, expires: Date.now() + 300000,
+          refs: new Set(projects.map(p => p.ref)) });
+        return { status: 200, data: { projects, handle } };
+      }
+      if (body.action === "select" && "refs" in grant && typeof body.ref === "string" && grant.refs.has(body.ref)) {
+        const keys = await json("/projects/" + body.ref + "/api-keys?reveal=false", {
+          headers: { Authorization: "Bearer " + grant.access },
+        });
+        const key = keys.find((k: any) => k.type === "publishable" && k.api_key?.startsWith("sb_publishable_"))
+          ?? keys.find((k: any) => k.name === "anon" && k.api_key?.startsWith("eyJ"));
+        const connection = validateStorageConnection("https://" + body.ref + ".supabase.co", key?.api_key ?? "");
+        return { status: 200, data: connection };
+      }
+      return expired;
+    } catch {
+      return { status: 502, data: { error: "Could not load your Supabase project. Check access and the public key, then reconnect." } };
+    }
+  };
+}

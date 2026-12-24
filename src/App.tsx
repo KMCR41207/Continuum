@@ -73,14 +73,14 @@ export function App() {
         </Route>
         <Route
           path="signin"
-          element={selfHosted ? <LocalAccess /> : <AuthPage mode="signin" />}
+          element={selfHosted ? <LocalAccess /> : <AuthPage key="signin" mode="signin" />}
         />
         <Route
           path="signup"
-          element={selfHosted ? <LocalAccess /> : <AuthPage mode="signup" />}
+          element={selfHosted ? <LocalAccess /> : <AuthPage key="signup" mode="signup" />}
         />
-        <Route path="reset-password" element={<AuthPage mode="reset" />} />
-        <Route path="auth/password" element={<AuthPage mode="password" />} />
+        <Route path="reset-password" element={<AuthPage key="reset" mode="reset" />} />
+        <Route path="auth/password" element={<AuthPage key="password" mode="password" />} />
         <Route path="auth/callback" element={<OAuthCallback />} />
         <Route path="auth/confirm" element={<EmailConfirmation />} />
         <Route path="storage" element={<StorageSetupPage />} />

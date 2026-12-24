@@ -70,6 +70,7 @@ async function fixture(page: Page, schemaVersion = 20, syncVersion: number | nul
   return { accountWrites, personalCalls };
 }
 async function fill(page: Page) {
+  await page.getByRole("button", { name: "Enter settings manually" }).click();
   await page
     .getByLabel("Supabase Project URL")
     .fill("https://personal-test.supabase.co");
@@ -81,6 +82,78 @@ async function fill(page: Page) {
     .getByLabel("Personal database password")
     .fill("fixture-password-only");
 }
+for (const savedSession of [true, false]) test("Supabase picker connects with " + (savedSession ? "a saved session" : "a database sign-in"), async ({page}) => {
+  const calls = await fixture(page);
+  const state = "ctm-picker-test";
+  const ref = "abcdefghijklmnopqrst";
+  const host = ref + ".supabase.co";
+  if (savedSession) await page.addInitScript(({key,value}) => localStorage.setItem(key,value), {
+    key: "continuum-personal-" + account + "-" + host, value: JSON.stringify(session(personalUser)),
+  });
+  await page.route("https://" + host + "/**", async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/token")) {
+      expect(savedSession).toBe(false);
+      return route.fulfill({json:session(personalUser)});
+    }
+    if (path.endsWith("/user")) return route.fulfill({json:session(personalUser).user});
+    if (path.endsWith("/personal_storage_status"))
+      return route.fulfill({json:{schema_version:20,compatible:true,sync_schema_version:21}});
+    return route.fulfill({json:[]});
+  });
+  await page.route("**/api/storage/supabase", async route => {
+    const body = route.request().postDataJSON();
+    expect(route.request().headers().authorization).toMatch(/^Bearer eyJ/);
+    if (body.action === "start") return route.fulfill({json: {state, authorize:"https://api.supabase.com/v1/oauth/authorize?state=" + state}});
+    if (body.action === "list") {
+      expect(body).toEqual({action:"list",state,code:"approved"});
+      return route.fulfill({json:{projects:[{name:"My storage",region:"test",ref}],handle:"handle"}});
+    }
+    expect(body).toEqual({action:"select",state:"handle",ref});
+    await route.fulfill({json:{url:"https://" + ref + ".supabase.co",key:"sb_publishable_fixture"}});
+  });
+  await page.route("https://api.supabase.com/v1/oauth/authorize**", route => route.fulfill({
+    status:302, headers:{location:"http://127.0.0.1:5176/storage?state=" + state + "&code=approved"},
+  }));
+  await page.goto("/storage");
+  await page.getByRole("button",{name:"Connect with Supabase"}).click();
+  await page.getByRole("button",{name:/My storage/}).click();
+  if (!savedSession) {
+    await expect(page).toHaveURL(/\/storage$/);
+    await page.getByLabel("Personal database email").fill("test@example.test");
+    await page.getByLabel("Personal database password").fill("fixture-password-only");
+    await page.getByRole("button",{name:"Continue",exact:true}).click();
+  }
+  await expect(page).toHaveURL(/\/app\/?$/);
+  expect(calls.accountWrites).toEqual([]);
+  await expect(page.getByLabel("Supabase Project URL")).toHaveCount(0);
+  await expect(page.getByLabel("Publishable or anon key")).toHaveCount(0);
+});
+
+test("switching authentication modes clears the previous error and password", async ({ page }) => {
+  await page.route("https://account-test.supabase.co/**", async route => {
+    if (route.request().url().includes("/auth/v1/settings")) {
+      await route.fulfill({ json: { external: { google: false, github: false } } });
+    } else if (route.request().url().includes("/auth/v1/token")) {
+      await route.fulfill({ status: 400, json: { code: "invalid_credentials", msg: "Invalid login credentials" } });
+    } else {
+      await route.fulfill({ json: {} });
+    }
+  });
+  await page.goto("/signin");
+  await page.getByLabel("Email address").fill("test@example.test");
+  await page.getByLabel("Password", { exact: true }).fill("fixture-password-only");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByText("Invalid login credentials", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Forgot password?" }).click();
+  await expect(page.getByRole("button", { name: "Send reset link" })).toBeVisible();
+  await expect(page.getByText("Invalid login credentials", { exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: "Sign in", exact: true }).click();
+  await expect(page.getByLabel("Password", { exact: true })).toHaveValue("");
+  await page.getByLabel("Password", { exact: true }).fill("fixture-password-only");
+  await page.getByRole("link", { name: "Create an account" }).click();
+  await expect(page.getByLabel("Password", { exact: true })).toHaveValue("");
+});
 test("new browser can verify an email token without a prior PKCE session", async ({ page }) => {
   let verificationCount = 0;
   await page.route("https://account-test.supabase.co/**", async route => {

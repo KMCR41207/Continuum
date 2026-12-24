@@ -7,6 +7,7 @@ import { memberClient, serviceClient } from "./service.ts";
 import { readBody } from "./http.ts";
 import { agentErrorStatus, agentRpc } from "./gateway.ts";
 import { sharedRateLimited } from "./sharedLimiter.ts";
+import { createSupabasePicker } from "./supabasePicker.ts";
 export function verifyStripeEvent(
   raw: Buffer,
   signature: string,
@@ -69,6 +70,7 @@ export function createApiServer(env: NodeJS.ProcessEnv = process.env) {
     ? new Stripe(env.STRIPE_SECRET_KEY)
     : null;
   const origin = env.APP_ORIGIN;
+  const pickProject = createSupabasePicker(env);
   if (Boolean(env.RATE_LIMIT_REDIS_URL) !== Boolean(env.RATE_LIMIT_REDIS_TOKEN))
     throw new Error("Configure both Redis rate limit settings");
 
@@ -342,6 +344,11 @@ export function createApiServer(env: NodeJS.ProcessEnv = process.env) {
     try {
       const body = JSON.parse(raw.toString("utf8"));
       const user = identity.data.user;
+      if (req.url === "/api/storage/supabase") {
+        const result = await pickProject(user.id, requestOrigin, body);
+        send(result.status, result.data);
+        return;
+      }
       if (req.url === "/api/account/delete") {
         if (
           body.confirmation !== "DELETE CONTINUUM ACCOUNT" ||

@@ -1,5 +1,17 @@
 # Personal Supabase storage
 
+## Connect with Supabase
+
+Select **Connect with Supabase**, sign in at Supabase and approve the organization containing your storage project. Select the project in Continuum. A valid saved personal session reconnects after identity, schema and table checks. Otherwise sign in to that project's database account. Manual entry is available under **Enter settings manually**.
+
+### Operator setup
+
+1. Register a [Supabase Management OAuth application](https://supabase.com/docs/guides/integrations/build-a-supabase-oauth-integration) with only Projects Read and Secrets Read. The second scope permits API key access. Continuum requests masked secrets and returns only a validated publishable or legacy anon key for the selected project.
+2. Register the exact website callback ending in `/storage`, for example `https://continuum-v04-qa-staging.vercel.app/storage` for QA or `https://continuum.stackweb.net/storage` for production. Include the corresponding origin in the API's `APP_ORIGIN`.
+3. Configure `SUPABASE_MANAGEMENT_CLIENT_ID` and `SUPABASE_MANAGEMENT_CLIENT_SECRET` privately on the Node API. Set the frontend's `VITE_API_URL` to that API origin. Keep the secret out of frontend builds.
+4. Run the three authenticated POST actions on the same API process. Authorization state expires in ten minutes and project selection in five. Restarting the process requires reconnecting. The API discards the management refresh token and keeps access only in memory for selection.
+5. On staging, verify approval, cancellation, different organizations, an existing personal session and fresh database login. Verify the dashboard reads the selected project after reload.
+
 Build the frontend with `VITE_PERSONAL_STORAGE=true` to require a user-owned project before any workspace query. The central Supabase project remains the Continuum account identity provider. A separate password login in the user's Supabase project supplies that project's authenticated identity for its row-level security policies. Central tokens are never forwarded to arbitrary databases.
 
 After signing into Continuum, the user downloads the schema from Storage setup and applies it to a new empty Supabase project. The schema contains numbered migrations 001–010 in order. Existing projects apply only missing migrations. The setup checks authenticated schema compatibility and required table access before storing the public URL/key locally. Service-role keys are rejected. The personal project must differ from the central account project. Settings and database sessions are namespaced to the central account and project in the browser; they are not synchronized across devices.

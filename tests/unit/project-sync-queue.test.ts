@@ -63,6 +63,48 @@ it("offline checkpoints retain their idempotency key and are isolated by credent
   }
 });
 
+it("startup retrieves context while draining a backlog one checkpoint per hook", async () => {
+  const root = await mkdtemp(join(tmpdir(), "continuum-backlog-"));
+  try {
+    const project = "11111111-1111-4111-8111-111111111111";
+    await writeFile(join(root, "CONTINUUM.md"), `project: ${project}`);
+    const writes: Array<{session_id: string; idempotency_key: string}> = [];
+    let online = false;
+    const ctx = {
+      cwd: root, home: root,
+      env: { CONTINUUM_TOKEN: "ctm_" + "a".repeat(64), CONTINUUM_API_URL: "http://127.0.0.1:3101" },
+      call: async (op: string, args: {session_id: string; idempotency_key: string; after_revision: number}) => {
+        if (op === "start_session") return { persisted: true };
+        if (op === "publish_progress") {
+          if (!online) throw Error("offline");
+          writes.push(args);
+          return { persisted: true, revision: writes.length, id: project };
+        }
+        if (op === "get_project_state") return { updates: ["other agent"], next_revision: 3 };
+        expect(op).toBe("get_project_updates");
+        expect(args.after_revision).toBe(3);
+        return { updates: ["new work"], next_revision: 4 };
+      },
+    } as unknown as CliContext;
+    for (const summary of ["first", "second"]) {
+      await writeFile(join(root, "report.json"), JSON.stringify({ summary }));
+      await expect(projectSync(["publish", "report.json"], ctx)).rejects.toThrow("offline");
+    }
+    online = true;
+    ctx.env.CONTINUUM_SYNC_HOOK_ACTIVE = "1";
+    const startup = await projectSync(["start"], ctx);
+    expect(writes).toHaveLength(1);
+    expect(startup).toMatchObject({ updates: ["other agent"], pending_local: 1,
+      session_id: writes[0].session_id, synchronized: false, acknowledgements: [{ revision: 1 }] });
+    expect(await projectSync(["pull"], ctx)).toMatchObject({ updates: ["new work"], pending_local: 0 });
+    expect(writes).toHaveLength(2);
+    expect(writes[1].session_id).toBe(writes[0].session_id);
+    expect(writes[1].idempotency_key).not.toBe(writes[0].idempotency_key);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}, 20000);
+
 it("lifecycle reads recover one offline checkpoint without changing its retry key", async () => {
   const root = await mkdtemp(join(tmpdir(), "continuum-hook-recovery-"));
   try {

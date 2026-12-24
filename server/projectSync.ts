@@ -223,6 +223,7 @@ export async function projectSync(argv: string[], ctx: CliContext) {
       if (ack.conflict === false && Number.isSafeInteger(base) && ack.revision === base + 1)
         state.write_revision = Math.max(state.write_revision ?? 0, ack.revision);
     }
+    let recovery: { acknowledgements: unknown[]; synchronized: false } | undefined;
     // Lifecycle reads retry one already-authored checkpoint before reading context.
     // Preserve its original session/retry key and never invent progress in a hook.
     if (
@@ -238,10 +239,11 @@ export async function projectSync(argv: string[], ctx: CliContext) {
       recordAcknowledgement(next, ack);
       state.pending.shift();
       await save();
+      // Keep the queued session active while still fetching the project briefing.
       if (state.pending.length)
-        return { pending_local: state.pending.length, acknowledgements: [ack], synchronized: false };
+        recovery = { acknowledgements: [ack], synchronized: false };
     }
-    if (action === "start") {
+    if (action === "start" && !recovery) {
       if (state.pending.length)
         throw Error(
           "Flush pending checkpoints before starting another session",
@@ -337,6 +339,7 @@ export async function projectSync(argv: string[], ctx: CliContext) {
     await save();
     return {
       ...result,
+      ...recovery,
       session_id: state.session_id,
       link,
       pending_local: state.pending.length,

@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { accountDb } from "../lib/supabase";
 import { useLocation } from "react-router-dom";
 import { useWebsiteAccount } from "../components/PersonalStorageGate";
 import { TerminalAccount } from "../components/TerminalAccount";
@@ -17,13 +18,37 @@ const migrations = import.meta.glob("../../supabase/migrations/*.sql", {
   import: "default",
 }) as Record<string, () => Promise<string>>;
 
+type Project = { ref: string; name: string; region: string };
+const pickerKey = "continuum:supabase-picker";
+
+async function pickerRequest(accountId: string, body: Record<string, string>) {
+  const base = import.meta.env.VITE_API_URL;
+  const { data: { session } } = await accountDb().auth.getSession();
+  if (!session || session.user.id !== accountId) throw Error("Sign in to Continuum again.");
+  if (!base) throw Error("Project selection is unavailable. Use manual setup.");
+  const response = await fetch(base.replace(/\/$/, "") + "/api/storage/supabase", {
+    method: "POST", redirect: "error", signal: AbortSignal.timeout(30000),
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
+    body: JSON.stringify(body),
+  });
+  const result = await response.json();
+  if (!response.ok) throw Error(result.error || "Reconnect Supabase to try again.");
+  return result;
+}
+
 export function StorageSetup({ accountId, accountEmail }: { accountId: string; accountEmail?: string }) {
   const websiteAccount = useWebsiteAccount();
   const { search } = useLocation();
-  const terminalLogin = new URLSearchParams(search).get("ide_login") === "1";
+  const [returnSearch, setReturnSearch] = useState(search);
+  const terminalLogin = new URLSearchParams(returnSearch).get("ide_login") === "1";
+  const [choices, setChoices] = useState<{ projects: Project[]; handle: string }>();
+  const [selected, setSelected] = useState<{ name: string; url: string; key: string }>();
+  const [manual, setManual] = useState(false);
+  const handled = useRef(false);
   const [saved] = useState(() => readStorageConnection(accountId));
   const [error, setError] = useState("");
   const [notice, setNotice] = useState(() => {
+    if (new URLSearchParams(search).get("state")?.startsWith("ctm-picker-")) return "";
     if (hasOAuthError(window.location.search, window.location.hash))
       return "The database confirmation link may have expired or already been used. If your email is confirmed, sign in and connect below; otherwise request a new confirmation in your database project.";
     if (new URLSearchParams(window.location.search).has("code"))
@@ -39,6 +64,66 @@ export function StorageSetup({ accountId, accountEmail }: { accountId: string; a
     }
   }, []);
   const [busy, setBusy] = useState(false);
+  async function authorize() {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const { authorize, state } = await pickerRequest(accountId, { action: "start" });
+      const target = new URL(authorize);
+      if (target.origin !== "https://api.supabase.com" || target.pathname !== "/v1/oauth/authorize" ||
+          target.searchParams.get("state") !== state) throw Error("Invalid Supabase authorization address.");
+      sessionStorage.setItem(pickerKey, JSON.stringify({ accountId, state, project: projectConnectionId(returnSearch), terminalLogin }));
+      window.location.assign(target.href);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not open Supabase.");
+      setBusy(false);
+    }
+  }
+  useEffect(() => {
+    const params = new URLSearchParams(search);
+    const state = params.get("state");
+    if (handled.current || !state?.startsWith("ctm-picker-")) return;
+    handled.current = true;
+    window.history.replaceState(window.history.state, "", "/storage");
+    const pending = JSON.parse(sessionStorage.getItem(pickerKey) || "null");
+    if (pending?.state !== state || pending.accountId !== accountId) {
+      setError("This request belongs to a different session. Connect Supabase again.");
+      return;
+    }
+    sessionStorage.removeItem(pickerKey);
+    setReturnSearch(pending.project ? "?project=" + pending.project : pending.terminalLogin ? "?ide_login=1" : "");
+    const code = params.get("code");
+    if (!code || params.has("error")) {
+      setError("Supabase access was cancelled. You can try again.");
+      return;
+    }
+    setBusy(true);
+    pickerRequest(accountId, { action: "list", code, state })
+      .then(setChoices)
+      .catch(e => setError(e.message))
+      .finally(() => setBusy(false));
+  }, [accountId, search]);
+
+  async function choose(project: Project) {
+    if (!choices || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await pickerRequest(accountId, { action: "select", state: choices.handle, ref: project.ref });
+      const connection = validateStorageConnection(result.url, result.key);
+      if (connection.url !== "https://" + project.ref + ".supabase.co" ||
+          connection.url === new URL(import.meta.env.VITE_SUPABASE_URL).origin) throw Error("Choose a personal project.");
+      setSelected({ ...connection, name: project.name });
+      setManual(false);
+      await connectStorage(new FormData(), connection);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Reconnect Supabase.");
+    } finally {
+      setChoices(undefined);
+      setBusy(false);
+    }
+  }
   const [schemaBusy, setSchemaBusy] = useState(false);
   async function downloadSchema() {
     setSchemaBusy(true);
@@ -69,17 +154,19 @@ export function StorageSetup({ accountId, accountEmail }: { accountId: string; a
   }
   async function connect(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    await connectStorage(new FormData(e.currentTarget));
+  }
+  async function connectStorage(form: FormData, resume?: {url: string; key: string}) {
     if(!accountId){setError('Sign in to your Continuum account before connecting Personal Supabase. Local and Drive runtime pairing do not require this login.');return;}
     setBusy(true);
     setError("");
     setNotice("");
-    const form = new FormData(e.currentTarget);
     let client: ReturnType<typeof createStorageClient> | null = null;
     try {
-      const connection = validateStorageConnection(
+      const connection = resume ?? (selected ? validateStorageConnection(selected.url, selected.key) : validateStorageConnection(
         String(form.get("url")),
         String(form.get("key")),
-      );
+      ));
       if (connection.url === new URL(import.meta.env.VITE_SUPABASE_URL).origin)
         throw new Error(
           "Use your own Supabase project, not Continuum's account database.",
@@ -100,8 +187,18 @@ export function StorageSetup({ accountId, accountEmail }: { accountId: string; a
         );
         return;
       }
-      const auth = await client.auth.signInWithPassword(credentials);
-      if (auth.error) throw auth.error;
+      if (resume) {
+        const { data } = await client.auth.getSession();
+        if (!data.session) {
+          setNotice("Project selected. Sign in to your personal database below to finish connecting.");
+          return;
+        }
+        const verified = await client.auth.getUser();
+        if (verified.error || !verified.data.user) throw Error("Your database session expired. Sign in below.");
+      } else {
+        const auth = await client.auth.signInWithPassword(credentials);
+        if (auth.error) throw auth.error;
+      }
       const checked = await client.rpc("personal_storage_status");
       if (checked.error || checked.data?.schema_version !== 20 || checked.data?.compatible !== true || checked.data?.sync_schema_version !== 21)
         throw new Error(
@@ -121,7 +218,7 @@ export function StorageSetup({ accountId, accountEmail }: { accountId: string; a
           "Required tables or access policies are missing. Complete all database migrations before connecting.",
         );
       localStorage.setItem(storageKey(accountId), JSON.stringify(connection));
-      const projectId = projectConnectionId(search);
+      const projectId = projectConnectionId(returnSearch);
       window.location.assign(projectId ? `/app/connections?project=${projectId}` : terminalLogin ? terminalConnectionsPath : "/app");
     } catch (e) {
       const message =
@@ -178,15 +275,89 @@ export function StorageSetup({ accountId, accountEmail }: { accountId: string; a
           <ul><li>Uses your Drive storage and API quotas.</li><li>Requires Google consent and a supported OS credential store.</li><li>Cross-device and independent account acceptance remain experimental. Google OAuth test access is required.</li></ul>
           <a className="button secondary" href="/local?provider=drive">Connect an authorized Drive runtime</a>
         </details>
-        <details>
-          <summary>Personal Supabase — Advanced</summary>
-          <p>Setup: Advanced. Data location: Your Supabase project. Cross-device: Yes. Concurrency: PostgreSQL transactions. Cost: Your plan and usage.</p>
-          <ul><li>You control your database and its access rules.</li><li>Hosted operations need internet; the CLI queues authored progress for retry.</li><li>Follow the Personal Supabase setup below. Local and Drive users can skip it.</li></ul>
-        </details>
+        <h2>Personal Supabase</h2>
+        <p>Sign in on Supabase and authorize your organization. Choose a project here to fill in its connection settings automatically.</p>
+        {accountId ? <button type="button" className="button" disabled={busy} onClick={authorize}>
+          {busy ? "Connecting…" : choices || selected ? "Switch Supabase account" : "Connect with Supabase"}
+        </button> : <a href="/signin">Sign in to connect Supabase</a>}
+        <p className="small-text">Supabase requests read access to projects and API keys. Continuum uses the public key for the project you select.</p>
+        {choices && <section aria-label="Available projects">
+          <h3>Choose your project</h3>
+          {!choices.projects.length && <p>No personal projects found. Try another organization.</p>}
+          {choices.projects.map(project => <p key={project.ref}>
+            <button className="button secondary" disabled={busy} onClick={() => choose(project)}>
+              {project.name} · {project.region} · {project.ref}
+            </button>
+          </p>)}
+        </section>}
+        {error ? <Notice error>{error}</Notice> : null}
+        {notice ? <Notice>{notice}</Notice> : null}
         <p>Choosing a different provider must be explicit. Existing data is not automatically moved or copied.</p>
       </section>
       <section className="app-section onboarding-step">
-        <h2>Personal Supabase setup only</h2>
+        <h2>{selected ? "Connect to " + selected.name : "Connect your project"}</h2>
+        <button type="button" className="button secondary" disabled={busy} onClick={() => {
+          setSelected(undefined); setChoices(undefined); setManual(!manual); setError(""); setNotice("");
+        }}>{manual ? "Hide manual settings" : "Enter settings manually"}</button>
+        {(selected || saved || manual) && <>
+        <p className="small-text">
+          First time here? Choose <strong>Create database account</strong>{" "}
+          below. This email/password login is separate from your Continuum
+          account and your Supabase database administrator password. Never enter
+          a service-role key.
+        </p>
+        {!accountId&&<p>Local and Drive runtime pairing work without a hosted account. <a href="/signin">Sign in</a> to configure Personal Supabase.</p>}
+        <form onSubmit={connect} key={selected?.url ?? "manual"}>
+          {!selected && <>
+          <label>
+            Supabase Project URL
+            <input
+              name="url"
+              type="url"
+              required
+              defaultValue={saved?.url}
+              placeholder="https://your-project.supabase.co"
+            />
+          </label>
+          <label>
+            Publishable or anon key
+            <input
+              name="key"
+              required
+              defaultValue={saved?.key}
+              autoComplete="off"
+            />
+          </label>
+          </>}
+          <label>
+            Personal database email
+            <input name="email" type="email" required autoComplete="username" />
+          </label>
+          <label>
+            Personal database password
+            <input
+              name="password"
+              type="password"
+              required
+              minLength={8}
+              autoComplete="current-password"
+            />
+          </label>
+          <label>
+            Action
+            <select name="action">
+              <option value="signin">Sign in and connect</option>
+              <option value="signup">Create database account</option>
+            </select>
+          </label>
+          <button className="button" disabled={busy||!accountId}>
+            {busy ? "Checking your database…" : "Continue"}
+          </button>
+        </form>
+        </>}
+      </section>
+      <section className="app-section onboarding-step">
+        <details><summary>Set up a new database or find connection settings</summary>
         <ol className="storage-instructions">
           <li>
             <strong>Create your database.</strong> Open{" "}
@@ -225,6 +396,7 @@ export function StorageSetup({ accountId, accountEmail }: { accountId: string; a
             database.
           </li>
         </ol>
+        </details>
         <div>
           <button
             type="button"
@@ -241,63 +413,6 @@ export function StorageSetup({ accountId, accountEmail }: { accountId: string; a
           stored chats are not moved or deleted. The personal database has its
           own login so its access rules can protect your data.
         </p>
-      </section>
-      <section className="app-section onboarding-step">
-        <h2>Connect your project</h2>
-        <p className="small-text">
-          First time here? Choose <strong>Create database account</strong>{" "}
-          below. This email/password login is separate from your Continuum
-          account and your Supabase database administrator password. Never enter
-          a service-role key.
-        </p>
-        {error ? <Notice error>{error}</Notice> : null}
-        {notice ? <Notice>{notice}</Notice> : null}
-        {!accountId&&<p>Local and Drive runtime pairing work without a hosted account. <a href="/signin">Sign in</a> to configure Personal Supabase.</p>}
-        <form onSubmit={connect}>
-          <label>
-            Supabase Project URL
-            <input
-              name="url"
-              type="url"
-              required
-              defaultValue={saved?.url}
-              placeholder="https://your-project.supabase.co"
-            />
-          </label>
-          <label>
-            Publishable or anon key
-            <input
-              name="key"
-              required
-              defaultValue={saved?.key}
-              autoComplete="off"
-            />
-          </label>
-          <label>
-            Personal database email
-            <input name="email" type="email" required autoComplete="username" />
-          </label>
-          <label>
-            Personal database password
-            <input
-              name="password"
-              type="password"
-              required
-              minLength={8}
-              autoComplete="current-password"
-            />
-          </label>
-          <label>
-            Action
-            <select name="action">
-              <option value="signin">Sign in and connect</option>
-              <option value="signup">Create database account</option>
-            </select>
-          </label>
-          <button className="button" disabled={busy||!accountId}>
-            {busy ? "Checking your database…" : "Continue"}
-          </button>
-        </form>
       </section>
     </div>
   );

@@ -18,6 +18,7 @@ export default defineConfig({
     reuseExistingServer: false,
     env: {
       VITE_PERSONAL_STORAGE: "true",
+      VITE_API_URL: "http://127.0.0.1:5176",
       VITE_SUPABASE_URL: "https://account-test.supabase.co",
       VITE_SUPABASE_ANON_KEY: "sb_publishable_account_test",
     },

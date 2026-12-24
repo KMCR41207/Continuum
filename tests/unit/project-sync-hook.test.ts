@@ -4,6 +4,41 @@ import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import {execFileSync} from "node:child_process";
 
+it("completion distinguishes failed, queued, empty and acknowledged flushes without copying CLI data", async () => {
+  const root = await mkdtemp(join(tmpdir(), "continuum-hook-status-"));
+  try {
+    await mkdir(join(root, "scripts"));
+    await mkdir(join(root, "server"));
+    const hook = join(root, "scripts/hook.mjs");
+    await writeFile(hook, await readFile(resolve("scripts/project-sync-hook.mjs")));
+    await writeFile(join(root, "server/cli.ts"), `
+      if (process.env.TEST_RESULT === "failure") {
+        console.error("private-detail");
+        process.exit(1);
+      }
+      console.log(process.env.TEST_RESULT);
+    `);
+    const message = (data: unknown, agent = "codex") => {
+      const result = execFileSync(process.execPath, [hook, agent, "flush", "--ide"], {
+        input: "{}", encoding: "utf8", windowsHide: true,
+        env: { ...process.env, TEST_RESULT: typeof data === "string" ? data : JSON.stringify(data), CONTINUUM_SYNC_HOOK_ACTIVE: "" },
+      });
+      expect(result).not.toContain("private-detail");
+      return JSON.parse(result).systemMessage;
+    };
+    const ack = { persisted: true, revision: 24, id: "private-detail" };
+    expect(message("failure")).toMatch(/unavailable/i);
+    expect(message("invalid JSON")).toMatch(/unconfirmed/i);
+    expect(message({ synchronized: true, pending_local: 0, acknowledgements: [] })).toMatch(/no queued/i);
+    expect(message({ synchronized: false, pending_local: 2, acknowledgements: [ack] })).toMatch(/2 .*queued/i);
+    expect(message({ synchronized: false, pending_local: 0, pending_remote: true, acknowledgements: [ack] })).toMatch(/cloud.*pending/i);
+    expect(message({ synchronized: true, pending_local: 0, acknowledgements: [ack] }, "claude")).toMatch(/revision 24/i);
+    expect(message({ synchronized: true, pending_local: 0, acknowledgements: [{...ack, persisted:false}] })).toMatch(/unconfirmed/i);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}, 20000);
+
 it("Cursor conversation and session events resolve to the same private queue label",async()=>{
  const root=await mkdtemp(join(tmpdir(),"continuum-hook-identity-"));
  try {

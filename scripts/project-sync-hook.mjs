@@ -2,6 +2,31 @@
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
+
+// Only expose bounded counters to the IDE. CLI output may contain private project data.
+function flushMessage(result) {
+  if (result.status !== 0)
+    return "Continuum sync unavailable. Check the connection and retry the queue.";
+  const unknown = "Continuum checkpoint status unconfirmed. Check sync state before retrying.";
+  let report;
+  try {
+    report = JSON.parse(result.stdout);
+  } catch {
+    return unknown;
+  }
+  const { pending_local: queued, acknowledgements: acks } = report ?? {};
+  if (!Number.isSafeInteger(queued) || queued < 0 || !Array.isArray(acks)) return unknown;
+  if (queued > 0) return `Continuum has ${queued} checkpoint(s) still queued. Retry sync to finish.`;
+  if (report.pending_remote === true || report.cloud_persisted === false)
+    return "Continuum cloud confirmation pending. Check Drive sync before switching devices.";
+  if (report.synchronized !== true) return unknown;
+  if (!acks.length) return "Continuum found no queued checkpoints to send.";
+  const ack = acks.at(-1);
+  if (ack?.persisted !== true || !Number.isSafeInteger(ack.revision) || ack.revision < 1 ||
+      typeof ack.id !== "string" || !ack.id) return unknown;
+  return `Continuum checkpoint acknowledged at revision ${ack.revision}.`;
+}
+
 if (!process.env.CONTINUUM_SYNC_HOOK_ACTIVE) {
   const [agent = "manual", event = "pull", scoped] = process.argv.slice(2);
   if (!["manual", "codex", "claude", "cursor", "kiro"].includes(agent))
@@ -69,8 +94,7 @@ if (!process.env.CONTINUUM_SYNC_HOOK_ACTIVE) {
       JSON.stringify(
         flush
           ? {
-              systemMessage:
-                "Checkpoint flush attempted; report only acknowledged progress.",
+              systemMessage: flushMessage(result),
             }
           : {
               hookSpecificOutput: {
