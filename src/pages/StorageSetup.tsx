@@ -21,6 +21,14 @@ const migrations = import.meta.glob("../../supabase/migrations/*.sql", {
 type Project = { ref: string; name: string; region: string };
 const pickerKey = "continuum:supabase-picker";
 
+function checkDatabaseResponse(status: number) {
+  if (status === 401) throw Error("Your database session expired. Sign in to this project again.");
+  if (status === 403) throw Error("Your database account lacks permission to use this project. Check your account and project access before retrying.");
+  if (status === 429) throw Error("Supabase is busy. Wait a few minutes, then choose Continue again.");
+  if (!status || status === 408 || status >= 500)
+    throw Error("Your database is temporarily unavailable. Check your connection and project status, then choose Continue again.");
+}
+
 async function pickerRequest(accountId: string, body: Record<string, string>) {
   const base = import.meta.env.VITE_API_URL;
   const { data: { session } } = await accountDb().auth.getSession();
@@ -48,6 +56,10 @@ export function StorageSetup({ accountId, accountEmail }: { accountId: string; a
   const handled = useRef(false);
   const [saved] = useState(() => readStorageConnection(accountId));
   const [error, setError] = useState("");
+  const errorBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (error) errorBox.current?.scrollIntoView({block:"center"});
+  }, [error]);
   const [notice, setNotice] = useState(() => {
     if (new URLSearchParams(search).get("state")?.startsWith("ctm-picker-")) return "";
     if (hasOAuthError(window.location.search, window.location.hash))
@@ -203,6 +215,7 @@ export function StorageSetup({ accountId, accountEmail }: { accountId: string; a
         if (auth.error) throw auth.error;
       }
       const checked = await client.rpc("personal_storage_status");
+      if (checked.error) checkDatabaseResponse(checked.status);
       if (checked.error || checked.data?.schema_version !== 20 || checked.data?.compatible !== true || checked.data?.sync_schema_version !== 21)
         throw new Error(
           "Database setup is incomplete. Apply the downloaded schema in a new project, or the reconciled migrations through 022 (including project synchronization) to an existing project.",
@@ -216,6 +229,7 @@ export function StorageSetup({ accountId, accountEmail }: { accountId: string; a
           "sync_jobs",
         ].map((table) => client!.from(table).select("id").limit(0)),
       );
+      for (const table of tables) if (table.error) checkDatabaseResponse(table.status);
       if (tables.some((result) => result.error))
         throw new Error(
           "Required tables or access policies are missing. Complete all database migrations before connecting.",
@@ -293,8 +307,8 @@ export function StorageSetup({ accountId, accountEmail }: { accountId: string; a
             </button>
           </p>)}
         </section>}
-        {error ? <Notice error>{error}</Notice> : null}
-        {accountId && !selected && !manual && <details key={error || (choices ? "choices" : "start")} open={Boolean(error || (choices && !choices.projects.length))}>
+        {error ? <div ref={errorBox}><Notice error>{error}</Notice></div> : null}
+        {accountId && !selected && !manual && <details key={error || (choices ? "choices" : "start")} open={Boolean((error && !saved) || (choices && !choices.projects.length))}>
           <summary>Find a project by dashboard link</summary>
           <p>Open your project in the <a className="text-link" href="https://supabase.com/dashboard" target="_blank" rel="noreferrer">Supabase dashboard</a> and paste the browser address below. Only the project ID is used. Supabase still checks access.</p>
           <form onSubmit={e => {

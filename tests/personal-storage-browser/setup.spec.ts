@@ -252,6 +252,27 @@ test("requires storage, validates it, and routes workspace reads only to the per
     ),
   ).toBe(true);
 });
+for (const [path, status, message] of [
+  ["rpc/personal_storage_status", 503, "temporarily unavailable"],
+  ["messages", 403, "permission"],
+] as const) test("storage verification explains " + status + " and preserves retry", async ({page}) => {
+  const calls = await fixture(page);
+  const pattern = "https://personal-test.supabase.co/rest/v1/" + path + "**";
+  await page.route(pattern, route => route.fulfill({status,json:{message:"provider detail"}}));
+  await page.goto("/storage");
+  await fill(page);
+  await page.getByRole("button",{name:"Continue",exact:true}).click();
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText(message);
+  await expect(alert).toBeInViewport();
+  await expect(alert).not.toContainText(/migration|provider detail/i);
+  expect(await page.evaluate(id=>localStorage.getItem("continuum:storage:v1:"+id),account)).toBeNull();
+  await page.unroute(pattern);
+  await page.getByRole("button",{name:"Continue",exact:true}).click();
+  await expect(page).toHaveURL(/\/app\/?$/);
+  expect(calls.accountWrites).toEqual([]);
+});
+
 test("rejects missing schema without falling back to the account database", async ({
   page,
 }) => {
