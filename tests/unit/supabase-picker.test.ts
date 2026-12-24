@@ -6,6 +6,40 @@ const ref = "abcdefghijklmnopqrst";
 const env = { APP_ORIGIN: origin, SUPABASE_MANAGEMENT_CLIENT_ID: "fixture",
   SUPABASE_MANAGEMENT_CLIENT_SECRET: "fixture-only" };
 
+async function deniedList(token: Record<string, unknown>, projectRef?: string) {
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({access_token:"fixture", ...token}))
+    .mockResolvedValueOnce(new Response(null,{status:403}))
+    .mockResolvedValueOnce(Response.json({ref,name:"My storage"}));
+  const pick = createSupabasePicker(env, request);
+  const start = await pick("owner",origin,{action:"start",projectRef});
+  if (!("authorize" in start.data) || !start.data.authorize) throw Error("Missing consent");
+  const url = new URL(start.data.authorize);
+  const result = await pick("owner",origin,{action:"list",state:url.searchParams.get("state"),code:"approved"});
+  return {url,result,request};
+}
+
+it("recovers from denied listing using a verified dashboard project", async () => {
+  const {url,result,request} = await deniedList({project_refs:null},ref);
+  expect(url.searchParams.get("project_ref")).toBe(ref);
+  expect(request.mock.calls[2][0]).toBe("https://api.supabase.com/v1/projects/"+ref);
+  expect(result.data).toMatchObject({projects:[{ref,name:"My storage"}]});
+});
+
+it("never looks up a requested project outside the grant", async () => {
+  const {result,request} = await deniedList({project_refs:["bbbbbbbbbbbbbbbbbbbb"]},ref);
+  expect(result.status).toBe(403);
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("explains missing scopes before requesting projects", async () => {
+  for(const scope of [[], "", "projects:read"]) {
+    const {result,request} = await deniedList({scope});
+    expect(result.status).toBe(403);
+    expect(request).toHaveBeenCalledTimes(1);
+  }
+});
+
 async function authorize(keys: unknown[]) {
   const request = vi.fn<typeof fetch>()
     .mockResolvedValueOnce(Response.json({ access_token: "private-access", refresh_token: "private-refresh" }))
