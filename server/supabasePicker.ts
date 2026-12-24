@@ -23,8 +23,8 @@ export function createSupabasePicker(env: NodeJS.ProcessEnv, request = fetch) {
     return response.json();
   }
   return async (owner: string, origin: string, body: Record<string, unknown>) => {
-    const client = env.SUPABASE_MANAGEMENT_CLIENT_ID;
-    const secret = env.SUPABASE_MANAGEMENT_CLIENT_SECRET;
+    const client = env.SUPABASE_MANAGEMENT_CLIENT_ID?.trim();
+    const secret = env.SUPABASE_MANAGEMENT_CLIENT_SECRET?.trim();
     if (!origin || !env.APP_ORIGIN?.split(",").some(o => o.trim() === origin) ||
         !/^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))
       return { status: 403, data: { error: "Website origin denied." } };
@@ -46,6 +46,7 @@ export function createSupabasePicker(env: NodeJS.ProcessEnv, request = fetch) {
     const grant = grants.get(id);
     if (!grant || grant.owner !== owner || grant.origin !== origin || grant.expires <= Date.now()) return expired;
     grants.delete(id);
+    let failure = "Supabase could not verify the authorization. Reconnect and check the OAuth app credentials and callback URL.";
     try {
       if (body.action === "list" && "verifier" in grant && typeof body.code === "string" && body.code) {
         const token = await json("/oauth/token", {
@@ -56,6 +57,7 @@ export function createSupabasePicker(env: NodeJS.ProcessEnv, request = fetch) {
         });
         const access = token.access_token;
         if (!access || typeof access !== "string") throw Error();
+        failure = "Supabase authorized the account but could not list projects. Check Projects Read access and reconnect.";
         const rows = await json("/projects", { headers: { Authorization: "Bearer " + access } });
         const projects: { ref: string; name: string; region: string }[] = [];
         for (const row of rows) {
@@ -70,17 +72,19 @@ export function createSupabasePicker(env: NodeJS.ProcessEnv, request = fetch) {
         return { status: 200, data: { projects, handle } };
       }
       if (body.action === "select" && "refs" in grant && typeof body.ref === "string" && grant.refs.has(body.ref)) {
+        failure = "Supabase could not retrieve this project's API keys. Check Secrets Read access and reconnect.";
         const keys = await json("/projects/" + body.ref + "/api-keys?reveal=false", {
           headers: { Authorization: "Bearer " + grant.access },
         });
-        const key = keys.find((k: any) => k.type === "publishable" && k.api_key?.startsWith("sb_publishable_"))
+        failure = "This project has no usable public key. Check its publishable or legacy anon key in Supabase, then reconnect.";
+        const key = keys.find((k: any) => k.type === "publishable" && /^sb_publishable_[A-Za-z0-9_-]+$/.test(k.api_key))
           ?? keys.find((k: any) => k.name === "anon" && k.api_key?.startsWith("eyJ"));
         const connection = validateStorageConnection("https://" + body.ref + ".supabase.co", key?.api_key ?? "");
         return { status: 200, data: connection };
       }
       return expired;
     } catch {
-      return { status: 502, data: { error: "Could not load your Supabase project. Check access and the public key, then reconnect." } };
+      return { status: 502, data: { error: failure } };
     }
   };
 }
