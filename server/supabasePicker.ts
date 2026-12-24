@@ -2,6 +2,13 @@ import { createHash, randomBytes } from "node:crypto";
 import { validateStorageConnection } from "../src/lib/storageConnection.ts";
 
 const api = "https://api.supabase.com/v1";
+class ProviderError extends Error {
+  readonly status: number;
+  constructor(status: number) {
+    super("Supabase request failed");
+    this.status = status;
+  }
+}
 const nonce = () => randomBytes(32).toString("base64url");
 type Grant = { owner: string; origin: string; expires: number } & (
   | { verifier: string }
@@ -21,9 +28,9 @@ export function createSupabasePicker(env: NodeJS.ProcessEnv, request = fetch) {
     });
     if (!response.ok) {
       // Never log response bodies, authorization headers, or OAuth codes.
-      console.warn("Supabase storage picker", path === "/projects" ? "list" :
-        path === "/oauth/token" ? "authorize" : "keys", response.status);
-      throw Error("Provider request failed");
+      console.warn("Supabase storage picker", path === "/oauth/token" ? "authorize" :
+        path.endsWith("/api-keys?reveal=false") ? "keys" : "list", response.status);
+      throw new ProviderError(response.status);
     }
     return response.json();
   }
@@ -67,9 +74,26 @@ export function createSupabasePicker(env: NodeJS.ProcessEnv, request = fetch) {
           return { status: 403, data: { error: "Supabase did not grant Projects Read. Enable it in the organization’s Continuum OAuth app, then authorize again." } };
         }
         failure = "Supabase authorized the account but could not list projects. Check Projects Read access and reconnect.";
-        const rows = await json("/projects", { headers: { Authorization: "Bearer " + access } });
-        if (!Array.isArray(rows)) throw Error("Unexpected project list");
         const allowed = Array.isArray(token.project_refs) ? new Set(token.project_refs) : null;
+        const options = { headers: { Authorization: "Bearer " + access } };
+        let rows;
+        try {
+          rows = await json("/projects", options);
+        } catch (error) {
+          if (!(error instanceof ProviderError) || error.status !== 403) throw error;
+          // Only use organization or project identifiers returned by the OAuth exchange.
+          const slug = token.organization_slug;
+          if (typeof slug === "string" && /^[a-zA-Z0-9_-]+$/.test(slug)) {
+            rows = await json("/organizations/" + slug + "/projects", options);
+          } else if (allowed && allowed.size <= 10) {
+            const refs = [...allowed].filter((ref): ref is string =>
+              typeof ref === "string" && /^[a-z0-9]{20}$/.test(ref));
+            rows = await Promise.all(refs.map(ref => json("/projects/" + ref, options)));
+          } else {
+            return { status: 403, data: { error: "Supabase denied the project list (403). Check the Continuum OAuth app’s Projects Read permission and the authorizing account’s organization role, then authorize again." } };
+          }
+        }
+        if (!Array.isArray(rows)) throw Error("Unexpected project list");
         const projects: { ref: string; name: string; region: string }[] = [];
         for (const row of rows) {
           const ref = row?.ref ?? row?.id;
