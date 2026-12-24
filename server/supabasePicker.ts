@@ -19,7 +19,12 @@ export function createSupabasePicker(env: NodeJS.ProcessEnv, request = fetch) {
     const response = await request(api + path, {
       ...options, redirect: "error", signal: AbortSignal.timeout(12000),
     });
-    if (!response.ok) throw Error("Provider request failed");
+    if (!response.ok) {
+      // Never log response bodies, authorization headers, or OAuth codes.
+      console.warn("Supabase storage picker", path === "/projects" ? "list" :
+        path === "/oauth/token" ? "authorize" : "keys", response.status);
+      throw Error("Provider request failed");
+    }
     return response.json();
   }
   return async (owner: string, origin: string, body: Record<string, unknown>) => {
@@ -57,11 +62,18 @@ export function createSupabasePicker(env: NodeJS.ProcessEnv, request = fetch) {
         });
         const access = token.access_token;
         if (!access || typeof access !== "string") throw Error();
+        const scopes = typeof token.scope === "string" ? token.scope.split(/[\s,]+/) : null;
+        if (scopes && !scopes.includes("projects:read") && !scopes.includes("all")) {
+          return { status: 403, data: { error: "Supabase did not grant Projects Read. Enable it in the organization’s Continuum OAuth app, then authorize again." } };
+        }
         failure = "Supabase authorized the account but could not list projects. Check Projects Read access and reconnect.";
         const rows = await json("/projects", { headers: { Authorization: "Bearer " + access } });
+        if (!Array.isArray(rows)) throw Error("Unexpected project list");
+        const allowed = Array.isArray(token.project_refs) ? new Set(token.project_refs) : null;
         const projects: { ref: string; name: string; region: string }[] = [];
         for (const row of rows) {
-          const ref = row.ref ?? row.id;
+          const ref = row?.ref ?? row?.id;
+          if (allowed && !allowed.has(ref)) continue;
           if (typeof ref !== "string" || !/^[a-z0-9]{20}$/.test(ref) ||
               env.SUPABASE_URL === "https://" + ref + ".supabase.co") continue;
           projects.push({ ref, name: String(row.name), region: String(row.region ?? "") });
