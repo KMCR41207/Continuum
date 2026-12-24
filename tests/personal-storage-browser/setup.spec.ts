@@ -130,6 +130,38 @@ for (const savedSession of [true, false]) test("Supabase picker connects with " 
   await expect(page.getByLabel("Publishable or anon key")).toHaveCount(0);
 });
 
+test("Supabase picker recovers from denied listing without sending a full link", async ({ page }) => {
+  await fixture(page);
+  const state = "ctm-picker-recovery";
+  const ref = "abcdefghijklmnopqrst";
+  const requests: unknown[] = [];
+  await page.route("**/api/storage/supabase", async route => {
+    const body = route.request().postDataJSON();
+    requests.push(body);
+    if (body.action === "list") return route.fulfill({status:403,json:{error:"Project list denied"}});
+    if (body.projectRef) return route.fulfill({status:503,contentType:"text/html",body:"Unavailable"});
+    return route.fulfill({json:{state,authorize:"https://api.supabase.com/v1/oauth/authorize?state="+state}});
+  });
+  await page.route("https://api.supabase.com/v1/oauth/authorize**", route => route.fulfill({
+    status:302, headers:{location:"http://127.0.0.1:5176/storage?state=" + state + "&code=approved"},
+  }));
+  await page.goto("/storage");
+  await page.getByRole("button",{name:"Connect with Supabase"}).click();
+  await expect(page.getByRole("alert")).toContainText("Project list denied");
+  const link = page.getByLabel("Supabase dashboard link");
+  await expect(link).toBeVisible();
+  await link.fill("https://supabase.com.example.test/dashboard/project/"+ref);
+  await page.getByRole("button",{name:"Connect this project"}).click();
+  await expect(page.getByRole("alert")).toContainText("Open a specific project");
+  expect(requests).toHaveLength(2);
+  await link.fill("https://supabase.com/dashboard/project/"+ref+"/editor?private=discard");
+  await page.getByRole("button",{name:"Connect this project"}).click();
+  await expect(page.getByRole("alert")).toContainText("temporarily unavailable");
+  expect(requests[2]).toEqual({action:"start",projectRef:ref});
+  await page.getByRole("button",{name:"Enter settings manually"}).click();
+  await expect(page.getByLabel("Publishable or anon key")).toBeVisible();
+});
+
 test("switching authentication modes clears the previous error and password", async ({ page }) => {
   await page.route("https://account-test.supabase.co/**", async route => {
     if (route.request().url().includes("/auth/v1/settings")) {

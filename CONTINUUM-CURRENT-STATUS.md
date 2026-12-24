@@ -6,7 +6,7 @@ December 24: the owner approved the production Resend sending-only credential re
 
 ## Phase 1 and 2 follow-up
 
-Personal Supabase project selection is implemented locally. Connect with Supabase opens organization authorization, lists projects and retrieves a validated public key for the selected project. A saved personal database session is revalidated before connection. Other users sign in to the chosen database. Manual setup remains available. Three mocked server tests and twelve desktop/mobile browser fixture checks passed on the updated implementation. TypeScript and the production build passed. Live Supabase Management OAuth registration, server configuration and real consent are pending. See [operator setup](docs/PERSONAL-STORAGE.md).
+Personal Supabase project selection reached live OAuth consent and token exchange. Render recorded HTTP 403 when listing projects. The consent screen showed no permission entries. Verify Projects Read and Secrets Read in the organization’s OAuth app and reconnect before claiming live acceptance. A project dashboard link can now narrow selection to one project, subject to Supabase authorization. Manual setup remains available. Six server fixture tests, fourteen desktop/mobile browser fixture checks and TypeScript passed. These checks do not establish live OAuth success. See [operator setup](docs/PERSONAL-STORAGE.md).
 
 December 24 follow-up. Chrome reached **Set up your storage** from Connections on both the custom domain and previous Vercel alias. Reconnect the existing personal storage account that owns Continuum before issuing a project-only Codex credential. The CLI profile has no token. Hosted readback remains blocked at the last verified revision 23.
 

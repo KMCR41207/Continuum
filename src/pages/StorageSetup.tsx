@@ -30,8 +30,9 @@ async function pickerRequest(accountId: string, body: Record<string, string>) {
     method: "POST", redirect: "error", signal: AbortSignal.timeout(30000),
     headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token },
     body: JSON.stringify(body),
-  });
-  const result = await response.json();
+  }).catch(() => { throw Error("Could not reach the connection service. Check your internet connection and try again, or enter settings manually."); });
+  const result = await response.json().catch(() => null);
+  if (!result || typeof result !== "object") throw Error("Project selection is temporarily unavailable. Try again shortly or enter settings manually.");
   if (!response.ok) throw Error(result.error || "Reconnect Supabase to try again.");
   return result;
 }
@@ -64,12 +65,12 @@ export function StorageSetup({ accountId, accountEmail }: { accountId: string; a
     }
   }, []);
   const [busy, setBusy] = useState(false);
-  async function authorize() {
+  async function authorize(projectRef?: string) {
     setBusy(true);
     setError("");
     setNotice("");
     try {
-      const { authorize, state } = await pickerRequest(accountId, { action: "start" });
+      const { authorize, state } = await pickerRequest(accountId, { action: "start", ...(projectRef ? {projectRef} : {}) });
       const target = new URL(authorize);
       if (target.origin !== "https://api.supabase.com" || target.pathname !== "/v1/oauth/authorize" ||
           target.searchParams.get("state") !== state) throw Error("Invalid Supabase authorization address.");
@@ -86,7 +87,9 @@ export function StorageSetup({ accountId, accountEmail }: { accountId: string; a
     if (handled.current || !state?.startsWith("ctm-picker-")) return;
     handled.current = true;
     window.history.replaceState(window.history.state, "", "/storage");
-    const pending = JSON.parse(sessionStorage.getItem(pickerKey) || "null");
+    let pending;
+    try { pending = JSON.parse(sessionStorage.getItem(pickerKey) || "null"); }
+    catch { setError("Open this site with browser storage enabled and reconnect Supabase."); return; }
     if (pending?.state !== state || pending.accountId !== accountId) {
       setError("This request belongs to a different session. Connect Supabase again.");
       return;
@@ -246,8 +249,8 @@ export function StorageSetup({ accountId, accountEmail }: { accountId: string; a
           <span className="eyebrow">YOUR DATA. YOUR DATABASE.</span>
           <h1>Set up your storage</h1>
           <p>
-            Chats, messages, memories, projects, and tool credentials stay in a
-            Supabase project you control.
+            Choose Local Storage for one computer or Personal Supabase to work across devices.
+            Google Drive is available for testing.
           </p>
         </div>
       </div>
@@ -263,7 +266,7 @@ export function StorageSetup({ accountId, accountEmail }: { accountId: string; a
         <p>Your projects, conversations and memories belong to you. Choose how Continuum stores and synchronizes your data.</p>
         <details>
           <summary>Local Storage — Beginner</summary>
-          <p>Setup: Low. Data location: This device. Offline: Local agents. Cross-device: None by default. Concurrency: Local transactions with serialized writes.</p>
+          <p>Keep your data on this computer. Install Continuum, connect your browser and verify the connection. You can work offline.</p>
           <ul><li>No cloud database or hosted account required for supported local operations.</li><li>Device loss can lose local-only data: export a backup.</li><li>Pair the browser with an explicitly approved local runtime. The runtime must stay running; extension acceptance testing is pending.</li></ul>
           <p>Follow the guided installation, connection and verification steps. Local storage requires Continuum 0.4.0 or later.</p>
           <a className="button secondary" href="/local">Set up Local Storage</a>
@@ -276,14 +279,14 @@ export function StorageSetup({ accountId, accountEmail }: { accountId: string; a
           <a className="button secondary" href="/local?provider=drive">Connect an authorized Drive runtime</a>
         </details>
         <h2>Personal Supabase</h2>
-        <p>Sign in on Supabase and authorize your organization. Choose a project here to fill in its connection settings automatically.</p>
-        {accountId ? <button type="button" className="button" disabled={busy} onClick={authorize}>
+        <p>Choose your organization on Supabase, pick your project here, then sign in to its database. We’ll fill in the connection settings.</p>
+        {accountId ? <button type="button" className="button" disabled={busy} onClick={() => authorize()}>
           {busy ? "Connecting…" : choices || selected ? "Switch Supabase account" : "Connect with Supabase"}
         </button> : <a href="/signin">Sign in to connect Supabase</a>}
         <p className="small-text">Supabase requests read access to projects and API keys. Continuum uses the public key for the project you select.</p>
         {choices && <section aria-label="Available projects">
           <h3>Choose your project</h3>
-          {!choices.projects.length && <p>No personal projects found. Try another organization.</p>}
+          {!choices.projects.length && <p>No personal projects found. Choose another organization or create a personal project using the guide below.</p>}
           {choices.projects.map(project => <p key={project.ref}>
             <button className="button secondary" disabled={busy} onClick={() => choose(project)}>
               {project.name} · {project.region} · {project.ref}
@@ -291,8 +294,22 @@ export function StorageSetup({ accountId, accountEmail }: { accountId: string; a
           </p>)}
         </section>}
         {error ? <Notice error>{error}</Notice> : null}
+        {accountId && !selected && !manual && <details key={error || (choices ? "choices" : "start")} open={Boolean(error || (choices && !choices.projects.length))}>
+          <summary>Find a project by dashboard link</summary>
+          <p>Open your project in the <a className="text-link" href="https://supabase.com/dashboard" target="_blank" rel="noreferrer">Supabase dashboard</a> and paste the browser address below. Only the project ID is used. Supabase still checks access.</p>
+          <form onSubmit={e => {
+            e.preventDefault();
+            const link = String(new FormData(e.currentTarget).get("dashboard")).trim();
+            const ref = /^https:\/\/supabase\.com\/dashboard\/project\/([a-z0-9]{20})(?:[/?#]|$)/.exec(link)?.[1];
+            if (!ref) { setError("Open a specific project and copy its dashboard address. Do not paste a password or key."); return; }
+            void authorize(ref);
+          }}>
+            <label>Supabase dashboard link<input name="dashboard" type="url" required autoComplete="off" placeholder="https://supabase.com/dashboard/project/…" /></label>
+            <button className="button secondary" disabled={busy}>Connect this project</button>
+          </form>
+        </details>}
         {notice ? <Notice>{notice}</Notice> : null}
-        <p>Choosing a different provider must be explicit. Existing data is not automatically moved or copied.</p>
+        <p>Switching storage leaves existing data where it is.</p>
       </section>
       <section className="app-section onboarding-step">
         <h2>{selected ? "Connect to " + selected.name : "Connect your project"}</h2>
@@ -306,6 +323,7 @@ export function StorageSetup({ accountId, accountEmail }: { accountId: string; a
           account and your Supabase database administrator password. Never enter
           a service-role key.
         </p>
+        {!selected && <p>In your <a className="text-link" href="https://supabase.com/dashboard" target="_blank" rel="noreferrer">Supabase project</a>, open Connect to copy the Project URL and publishable key. Use only a public key.</p>}
         {!accountId&&<p>Local and Drive runtime pairing work without a hosted account. <a href="/signin">Sign in</a> to configure Personal Supabase.</p>}
         <form onSubmit={connect} key={selected?.url ?? "manual"}>
           {!selected && <>
