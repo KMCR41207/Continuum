@@ -293,6 +293,13 @@ export function StorageSetup({ accountId, accountEmail }: { accountId: string; a
           <a className="button secondary" href="/local?provider=drive">Connect an authorized Drive runtime</a>
         </details>
         <h2>Personal Supabase</h2>
+        {saved && !selected && !choices && !manual && <div>
+          <button type="button" className="button" disabled={busy} onClick={() => {
+            setSelected({...saved, name: new URL(saved.url).hostname});
+            void connectStorage(new FormData(), saved);
+          }}>Reconnect saved project</button>
+          <p>{new URL(saved.url).hostname}</p>
+        </div>}
         <p>Choose your organization on Supabase, pick your project here, then sign in to its database. We’ll fill in the connection settings.</p>
         {accountId ? <button type="button" className="button" disabled={busy} onClick={() => authorize()}>
           {busy ? "Connecting…" : choices || selected ? "Switch Supabase account" : "Connect with Supabase"}
@@ -330,7 +337,7 @@ export function StorageSetup({ accountId, accountEmail }: { accountId: string; a
         <button type="button" className="button secondary" disabled={busy} onClick={() => {
           setSelected(undefined); setChoices(undefined); setManual(!manual); setError(""); setNotice("");
         }}>{manual ? "Hide manual settings" : "Enter settings manually"}</button>
-        {(selected || saved || manual) && <>
+        {(selected || manual) && <>
         <p className="small-text">
           First time here? Choose <strong>Create database account</strong>{" "}
           below. This email/password login is separate from your Continuum

@@ -394,6 +394,27 @@ test("public profile signs out of the account before a personal database is conn
   expect(errors).toEqual([]);
 });
 
+for (const active of [true, false]) test("saved project reconnect " + active, async ({page}) => {
+  const calls = await fixture(page);
+  await page.addInitScript(({owner, personal}) => {
+    localStorage.setItem("continuum:storage:v1:"+owner, JSON.stringify({
+      url:"https://personal-test.supabase.co",key:"sb_publishable_personal_test"
+    }));
+    if (personal) localStorage.setItem("continuum-personal-"+owner+"-personal-test.supabase.co",JSON.stringify(personal));
+  }, {owner:account,personal:active ? session(personalUser) : null});
+  await page.goto("/storage");
+  await page.getByRole("button",{name:"Reconnect saved project"}).click();
+  if (!active) {
+    await expect(page.getByText(/Project selected/)).toBeVisible();
+    await page.getByLabel("Personal database email").fill("test@example.test");
+    await page.getByLabel("Personal database password").fill("fixture-password-only");
+    await page.getByRole("button",{name:"Continue",exact:true}).click();
+  }
+  await expect(page).toHaveURL(/\/app\/?$/);
+  expect(calls.personalCalls.some(url=>url.includes("personal_storage_status"))).toBe(true);
+  expect(calls.accountWrites).toEqual([]);
+});
+
 test("uses the current account and saved storage to approve terminal access", async ({ page, context }) => {
   await fixture(page);
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
