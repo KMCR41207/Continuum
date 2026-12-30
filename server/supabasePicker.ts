@@ -101,7 +101,7 @@ export function createSupabasePicker(env: NodeJS.ProcessEnv, request = fetch) {
               typeof ref === "string" && /^[a-z0-9]{20}$/.test(ref));
             rows = await Promise.all(refs.map(ref => json("/projects/" + ref, options)));
           } else {
-            return { status: 403, data: { error: "Supabase signed you in but did not share the project list. Try a project link below or enter public settings manually." } };
+            return { status: 403, data: { error: "Supabase signed you in but denied the project list. Check that you chose the organization that owns your project. If you did, ask the Continuum operator to verify Projects Read and Secrets Read, or continue with your project URL and public key below." } };
           }
         }
         if (!Array.isArray(rows)) rows = rows?.projects;

@@ -57,6 +57,13 @@ export function StorageSetup({ accountId, accountEmail }: { accountId: string; a
   const [saved] = useState(() => readStorageConnection(accountId));
   const [error, setError] = useState("");
   const errorBox = useRef<HTMLDivElement>(null);
+  const [busy, setBusy] = useState(false);
+  const loginForm = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (!busy && !error && (manual || selected)) {
+      loginForm.current?.scrollIntoView({block:"start"});
+    }
+  }, [manual, selected, error, busy]);
   useEffect(() => {
     if (error) errorBox.current?.scrollIntoView({block:"center"});
   }, [error]);
@@ -76,7 +83,6 @@ export function StorageSetup({ accountId, accountEmail }: { accountId: string; a
       window.history.replaceState(window.history.state, "", url.pathname + url.search);
     }
   }, []);
-  const [busy, setBusy] = useState(false);
   async function authorize(projectRef?: string) {
     setBusy(true);
     setError("");
@@ -314,7 +320,13 @@ export function StorageSetup({ accountId, accountEmail }: { accountId: string; a
             </button>
           </p>)}
         </section>}
-        {error ? <div ref={errorBox}><Notice error>{error}</Notice></div> : null}
+        {error ? <div ref={errorBox}><Notice error>{error}</Notice>
+          {!selected && !manual && accountId && <p>
+            <button type="button" className="button secondary" onClick={() => {
+              setChoices(undefined); setManual(true); setError(""); setNotice("");
+            }}>Use project URL and public key</button>
+          </p>}
+        </div> : null}
         {accountId && !selected && !manual && <details key={error || (choices ? "choices" : "start")} open={Boolean((error && !saved) || (choices && !choices.projects.length))}>
           <summary>Find a project by dashboard link</summary>
           <p>Open your project in the <a className="text-link" href="https://supabase.com/dashboard" target="_blank" rel="noreferrer">Supabase dashboard</a> and paste the browser address below. Only the project ID is used. Supabase still checks access.</p>
@@ -346,7 +358,7 @@ export function StorageSetup({ accountId, accountEmail }: { accountId: string; a
         </p>
         {!selected && <p>In your <a className="text-link" href="https://supabase.com/dashboard" target="_blank" rel="noreferrer">Supabase project</a>, open Connect to copy the Project URL and publishable key. Use only a public key.</p>}
         {!accountId&&<p>Local and Drive runtime pairing work without a hosted account. <a href="/signin">Sign in</a> to configure Personal Supabase.</p>}
-        <form onSubmit={connect} key={selected?.url ?? "manual"}>
+        <form ref={loginForm} onSubmit={connect} key={selected?.url ?? "manual"}>
           {!selected && <>
           <label>
             Supabase Project URL

@@ -148,6 +148,7 @@ test("Supabase picker recovers from denied listing without sending a full link",
   await page.goto("/storage");
   await page.getByRole("button",{name:"Connect with Supabase"}).click();
   await expect(page.getByRole("alert")).toContainText("Project list denied");
+  await expect(page.getByRole("button",{name:"Use project URL and public key"})).toBeVisible();
   const link = page.getByLabel("Supabase dashboard link");
   await expect(link).toBeVisible();
   await link.fill("https://supabase.com.example.test/dashboard/project/"+ref);
